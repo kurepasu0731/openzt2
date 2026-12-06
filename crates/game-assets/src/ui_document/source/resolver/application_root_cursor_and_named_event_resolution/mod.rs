@@ -63,6 +63,7 @@ fn normalize_authored_cursor_directory(value: &str) -> Result<String, String> {
     let relative = replaced
         .strip_prefix("../data/")
         .or_else(|| replaced.strip_prefix("data/"))
+        .or_else(|| replaced.strip_prefix("./"))
         .unwrap_or(&replaced)
         .trim_matches('/');
     let parts = relative.split('/').collect::<Vec<_>>();
@@ -178,5 +179,16 @@ fn application_root_gap(span: OrderedSourceDocumentSpan, message: String) -> UiS
         virtual_path: "ztapp4.xml".into(),
         span,
         message,
+    }
+}
+
+#[cfg(test)]
+mod classic_cursor_tests {
+    use super::normalize_authored_cursor_directory;
+
+    #[test]
+    fn classic_current_directory_prefix() {
+        assert_eq!(normalize_authored_cursor_directory("./ui/cursor/").unwrap(), "ui/cursor");
+        assert!(normalize_authored_cursor_directory("./../ui/cursor/").is_err());
     }
 }
