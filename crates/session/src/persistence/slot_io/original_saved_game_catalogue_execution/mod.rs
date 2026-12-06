@@ -62,7 +62,9 @@ pub(in crate::persistence) fn complete_original_saved_game_catalogue_loading(
     mut ready: MessageWriter<SaveSlotCatalogueReady>,
     mut reload: MessageWriter<LoadSaveSlotCatalogue>,
     mut failures: MessageWriter<OriginalSavedGameCatalogueFailed>,
+    archives: Option<Res<openzt2_game_assets::asset_source::AssetArchives>>,
 ) {
+    let classic = archives.as_ref().is_some_and(|archives| archives.is_classic_edition());
     for (entity, mut task) in &mut tasks {
         let Some(result) = block_on(poll_once(&mut task.task)) else {
             continue;
@@ -76,7 +78,13 @@ pub(in crate::persistence) fn complete_original_saved_game_catalogue_loading(
             Ok(result) => {
                 catalogue.original_saved_game_records = result.records;
                 for reason in result.failures {
-                    failures.write(OriginalSavedGameCatalogueFailed { reason });
+                    // A legacy save may have a different container layout. It
+                    // must not prevent a new zoo from being started.
+                    if classic && reason.ends_with("saved zoo has no save context") {
+                        warn!(%reason, "skipping unsupported classic saved zoo; original file retained");
+                    } else {
+                        failures.write(OriginalSavedGameCatalogueFailed { reason });
+                    }
                 }
                 ready.write(SaveSlotCatalogueReady);
             }
