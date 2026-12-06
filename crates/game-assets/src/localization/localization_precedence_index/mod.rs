@@ -7,7 +7,9 @@ use bevy::{
 use openzt2_game_data::AssetId;
 
 use super::{
-    blue_fang_localization_locale_recognition::source_path_contains_english_localization,
+    blue_fang_localization_locale_recognition::{
+        locale_identifier_from_blue_fang_source_path, source_path_contains_english_localization,
+    },
     loaded_localization_queries::LoadedLocalizationView,
     localization_asset_types::LocalizationAsset,
 };
@@ -97,11 +99,25 @@ pub(super) fn load_english_localization_assets_after_archive_revision(
     if localization_precedence_index.indexed_archive_revision == Some(archive_revision) {
         return;
     }
-    localization_precedence_index.localization_asset_handles = archives
-        .resolved_paths()
-        .1
-        .iter()
-        .filter(|path| source_path_contains_english_localization(&path.to_string_lossy()))
+    let (_, paths) = archives.resolved_paths();
+    // Keep the original English catalogue as fallback. A Japanese classic
+    // installation has only an English MOTD, not the complete English UI.
+    let japanese_classic = archives.is_classic_edition()
+        && paths.iter().any(|path| {
+            locale_identifier_from_blue_fang_source_path(&path.to_string_lossy()).as_deref()
+                == Some("ja-JP")
+                && path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("ui.xml"))
+        });
+    let english = paths.iter().filter(|path| {
+        source_path_contains_english_localization(&path.to_string_lossy())
+    });
+    let japanese = paths.iter().filter(|path| {
+        japanese_classic
+            && locale_identifier_from_blue_fang_source_path(&path.to_string_lossy()).as_deref()
+                == Some("ja-JP")
+    });
+    localization_precedence_index.localization_asset_handles = english
+        .chain(japanese)
         .map(|path| asset_server.load(path.clone()))
         .collect();
     localization_precedence_index
