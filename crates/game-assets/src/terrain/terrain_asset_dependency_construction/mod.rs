@@ -34,10 +34,31 @@ pub(super) async fn build_terrain_asset_dependencies(
     .await
     .map_err(io::Error::other)?;
     let lowered_terrain_model = load_context.add_labeled_asset("model", lowered_terrain_model);
-    let terrain_effect_material = load_context.load("Materials/terrain.bfmat");
-    let water_bump_combination_effect_material = load_context.load("Materials/waterblit.bfmat");
-    let water_surface_effect_material = load_context.load("Materials/waterflat.bfmat");
-    let waterfall_decal_effect_material = load_context.load("Materials/terraindecal.bfmat");
+    let legacy_fixed_function = asset_archives.is_classic_edition();
+    let terrain_effect_material = if legacy_fixed_function {
+        create_classic_terrain_material(
+            &canonical_terrain_grid, asset_archives, load_context, false,
+        )?
+    } else {
+        load_context.load("Materials/terrain.bfmat")
+    };
+    let water_bump_combination_effect_material = if legacy_fixed_function {
+        Handle::default()
+    } else {
+        load_context.load("Materials/waterblit.bfmat")
+    };
+    let water_surface_effect_material = if legacy_fixed_function {
+        Handle::default()
+    } else {
+        load_context.load("Materials/waterflat.bfmat")
+    };
+    let waterfall_decal_effect_material = if legacy_fixed_function {
+        create_classic_terrain_material(
+            &canonical_terrain_grid, asset_archives, load_context, true,
+        )?
+    } else {
+        load_context.load("Materials/terraindecal.bfmat")
+    };
     let water_materials_by_normalized_source_path = [
         "Materials/waterflat.bfmat",
         "Materials/waterscum.bfmat",
@@ -49,6 +70,7 @@ pub(super) async fn build_terrain_asset_dependencies(
         "Materials/WaterDisk.bfmat",
     ]
     .into_iter()
+    .filter(|_| !legacy_fixed_function)
     .map(|path| (path.to_ascii_lowercase(), load_context.load(path)))
     .collect();
     let water_particle_effects_by_normalized_system = canonical_terrain_grid
@@ -83,7 +105,7 @@ pub(super) async fn build_terrain_asset_dependencies(
                         .filter_map(|suspension| suspension.system.as_ref()),
                 )
         })
-        .filter(|system| !system.is_empty())
+        .filter(|system| !legacy_fixed_function && !system.is_empty())
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .map(|system| {
@@ -181,6 +203,9 @@ pub(super) async fn build_terrain_asset_dependencies(
             .chain(waterfall_texture_source_paths)
             .map(String::as_str)
             .chain(["Materials/waterlayout", "Materials/watermask", "Materials/CausticTest"])
+            // Classic has no advanced caustics or shader texture resources.
+            .filter(|source_path| !legacy_fixed_function
+                || !source_path.to_ascii_lowercase().starts_with("materials/"))
             .map(|source_path| {
                 asset_archives
                     .resolve_ui_reference(load_context.path().path(), source_path)
@@ -273,6 +298,7 @@ pub(super) async fn build_terrain_asset_dependencies(
             &canonical_terrain_grid, asset_archives, load_context,
         )?;
     Ok(TerrainAsset {
+        legacy_fixed_function,
         canonical_terrain_grid,
         authored_water_region_membership,
         lowered_terrain_model,
@@ -295,4 +321,68 @@ fn missing_terrain_reference(reference_kind: &str, source_path: &str) -> io::Err
         io::ErrorKind::NotFound,
         format!("terrain references missing {reference_kind} {source_path}"),
     )
+}
+
+/// Build a simple fixed-function terrain/decal template using the original
+/// terrain detail texture. The runtime replaces the base slot with the
+/// composed terrain surface, or the authored decal mask.
+fn create_classic_terrain_material(
+    grid: &TerrainGrid,
+    archives: &AssetArchives,
+    context: &mut LoadContext<'_>,
+    decal: bool,
+) -> io::Result<Handle<crate::material::material_asset_types::MaterialAsset>> {
+    use crate::{
+        material::evaluated_effect_material_asset_construction::create_material_asset_from_evaluated_d3d9_effect,
+        model_source::{
+            model::{NativeMaterialSource, NativeTextureSource},
+            netimmerse_fixed_function_material_effect_lowering::lower_netimmerse_material_into_evaluated_d3d9_effect,
+        },
+    };
+    let path = &grid.presentation.detail_texture;
+    let resolved = archives.resolve_ui_reference(context.path().path(), path)
+        .ok_or_else(|| missing_terrain_reference("classic detail texture", path))?;
+    let asset_path = crate::texture::source_image_asset_path_selection::select_bevy_image_asset_path_for_blue_fang_source_image(
+        &resolved.to_string_lossy(),
+    );
+    let texture = |uv_set| NativeTextureSource {
+        asset_path: asset_path.clone(),
+        uv_set,
+        clamp_mode: 3,
+        filter_mode: 0,
+    };
+    let label = if decal { "classic-terrain-decal" } else { "classic-terrain-surface" };
+    let material = NativeMaterialSource {
+        name: label.to_owned(),
+        base_color: [1.0; 4],
+        ambient: [1.0; 3],
+        specular: [0.0; 3],
+        specular_enabled: false,
+        emissive: [0.0; 3],
+        glossiness: 4.0,
+        base_texture: Some(texture(0)),
+        detail_texture: Some(texture(1)),
+        glow_texture: None,
+        gloss_texture: None,
+        texture_effect: None,
+        decal_0_texture: None,
+        texture_apply_mode: 2,
+        vertex_color_mode: 0,
+        lighting_mode: 1,
+        alpha_blend: decal,
+        source_blend_mode: 6,
+        destination_blend_mode: 7,
+        alpha_cutoff: None,
+        alpha_test_mode: 0,
+        depth_test: true,
+        depth_write: !decal,
+        depth_test_mode: 3,
+        cull_mode: 3,
+    };
+    let lowered = lower_netimmerse_material_into_evaluated_d3d9_effect(&material)?;
+    let material = create_material_asset_from_evaluated_d3d9_effect(
+        lowered.evaluated_effect, lowered.texture_asset_paths, label, context,
+        &std::sync::Arc::default(), &lowered.reflection_projections,
+    )?;
+    Ok(context.add_labeled_asset(label, material))
 }
