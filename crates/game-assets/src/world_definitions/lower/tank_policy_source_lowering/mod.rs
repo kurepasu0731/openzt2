@@ -20,7 +20,17 @@ pub(super) fn bind_fence_placement_mode_policy(
             "duplicate resolved ZTFenceMode policy",
         ));
     }
-    let distance = |name: &str| source_distance_cm(required_number(record, &[name])?, record);
+    // Classic defines ordinary fence shapes but no aquarium wall settings.
+    // Preserve those shapes without requiring Marine Mania-only dimensions.
+    let has_tank_dimensions = ["defaultTankWallHeight", "minimumTankWallHeight", "hillThreshold"]
+        .iter().any(|name| record.value(&[*name]).is_some());
+    let distance = |name: &str| {
+        if has_tank_dimensions {
+            source_distance_cm(required_number(record, &[name])?, record)
+        } else {
+            Ok(0)
+        }
+    };
     output.document.fence_placement_mode_policy = Some(FencePlacementModePolicy {
         minimum_rectangle_segments: required_number(record, &["minRectSize"])?,
         minimum_octagon_segments: required_number(record, &["minOctagonSize"])?,
