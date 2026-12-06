@@ -28,6 +28,11 @@ pub fn create_bevy_asset_source_for_enabled_z2f_archives(
         .and_then(|path| path.parent())
         .map(Path::to_owned)
         .ok_or_else(|| std::io::Error::other("Z2F archive has no installation directory"))?;
+    let classic_edition = enabled_archive_paths.iter().any(|path| {
+        path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("entities.z2f"))
+    }) && !enabled_archive_paths.iter().any(|path| {
+        path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("x300_000.z2f"))
+    });
     let files = Arc::new(z2f::ArchiveSet::open(enabled_archive_paths)?);
     let events = Arc::new(Mutex::new(None));
     let resolved = Arc::new(Mutex::new(ResolvedPaths::default()));
@@ -35,6 +40,7 @@ pub fn create_bevy_asset_source_for_enabled_z2f_archives(
     let watcher_events = Arc::clone(&events);
     let archives = AssetArchives {
         files,
+        classic_edition,
         installation_root,
         events,
         resolved,
@@ -61,6 +67,7 @@ pub fn create_bevy_asset_source_for_enabled_z2f_archives(
 #[derive(Resource, Clone)]
 pub struct AssetArchives {
     files: Arc<z2f::ArchiveSet>,
+    classic_edition: bool,
     installation_root: PathBuf,
     events: Arc<Mutex<Option<async_channel::Sender<AssetSourceEvent>>>>,
     resolved: Arc<Mutex<ResolvedPaths>>,
@@ -115,6 +122,10 @@ struct ResolvedPaths {
 }
 
 impl AssetArchives {
+    pub fn is_classic_edition(&self) -> bool {
+        self.classic_edition
+    }
+
     pub fn read_source(&self, path: &Path) -> std::io::Result<Vec<u8>> {
         let path = z2f::paths::normalize_asset_path_for_case_insensitive_archive_lookup(path);
         #[cfg(feature = "tracing")]
@@ -133,6 +144,19 @@ impl AssetArchives {
                 "loose",
                 self.resolve_loose_path(&path).and_then(std::fs::read),
             )
+        };
+        let result = if self.classic_edition
+            && result.as_ref().is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        {
+            if path == Path::new("ztapp4.xml") {
+                self.read_source(Path::new("ztapp.xml"))
+            } else if let Ok(relative) = path.strip_prefix("data") {
+                self.read_source(relative)
+            } else {
+                result
+            }
+        } else {
+            result
         };
         if source != "memory-cache" {
             if let Ok(bytes) = &result {
@@ -247,6 +271,16 @@ impl AssetArchives {
         self.files
             .resolve_ui_reference_without_basename_fallback(from, reference)
             .or_else(|| self.resolve_loose_reference(from, reference))
+            .or_else(|| {
+                if !self.classic_edition {
+                    return None;
+                }
+                let normalized = reference.replace('\\', "/").to_ascii_lowercase();
+                let relative = normalized.strip_prefix("data/")?;
+                self.files
+                    .resolve_ui_reference_without_basename_fallback(from, relative)
+                    .or_else(|| self.resolve_loose_reference(from, relative))
+            })
             .or_else(|| self.files.resolve_ui_reference(from, reference))
     }
 
