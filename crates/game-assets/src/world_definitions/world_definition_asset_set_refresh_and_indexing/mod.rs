@@ -131,6 +131,18 @@ pub(super) fn refresh_world_definition_asset_set_after_archive_revision(
         .iter()
         .cloned()
         .filter(|path| world_definition_source_path(path, &binder_directories))
+        .filter(|path| {
+            // Classic ZTAIMgr contains General settings consumed as a
+            // dependency of guestmgr.xml, but no independent show manager.
+            // Keep the dependency available; skip only the standalone request.
+            if archives.is_classic_edition() && path == Path::new("ai/ztai.xml") {
+                return archives.read_source(path).map_or(true, |bytes| {
+                    z2f::text::decoding::decode_blue_fang_source_text_from_utf8_or_utf16_bytes(&bytes)
+                        .map_or(true, |(_, text)| text.to_ascii_lowercase().contains("ztaishowmgr"))
+                });
+            }
+            true
+        })
         .collect::<Vec<_>>();
     let additive_zoopedia_entry_collection_owner_path = paths
         .iter()
