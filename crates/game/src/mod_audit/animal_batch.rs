@@ -195,7 +195,7 @@ fn start_trials(inputs: &Inputs, requests: &mut MessageWriter<AdoptAnimal>) -> O
             else {
                 continue;
             };
-            if z2f::REQUIRED_ARCHIVES.contains(&archive) {
+            if z2f::is_required_base_archive_name(archive) {
                 continue;
             }
             trials.entry(archive).or_insert_with(|| Trial {
