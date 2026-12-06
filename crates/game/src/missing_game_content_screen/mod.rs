@@ -23,7 +23,7 @@ pub(super) fn show_missing_game_content_screen(error: &std::io::Error) {
         Text::new(format!(
             "OpenZT2 could not load the required game files.\n\n\
              Place the OpenZT2 executable in your existing Zoo Tycoon 2 installation folder, \
-             next to {}. Then start OpenZT2 again.\n\n\
+             next to the original classic archives or the Ultimate Collection archives ({}). Then start OpenZT2 again.\n\n\
              If you set OPENZT2_Z2F_PATH, it must point to that folder.\n\n{error}",
             z2f::REQUIRED_ARCHIVES.join(", "),
         )),
