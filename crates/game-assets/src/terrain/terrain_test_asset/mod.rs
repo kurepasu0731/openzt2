@@ -4,6 +4,7 @@ use super::terrain_asset_types_and_borrowing_queries::TerrainAsset;
 
 pub fn terrain_test_asset(grid: TerrainGrid) -> TerrainAsset {
     TerrainAsset {
+        legacy_fixed_function: false,
         authored_water_region_membership: TerrainAsset::index_authored_water_region_membership(
             &grid,
         )
