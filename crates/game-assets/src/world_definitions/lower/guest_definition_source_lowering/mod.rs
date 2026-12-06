@@ -173,9 +173,8 @@ fn bind_authored_guest_binder(
     }
     let rarity =
         authored_type_family_component_attribute(record, "BFAIEntityDataShared", "s_Rarity")
-            .ok_or_else(|| {
-                BindError::record(record, "concrete Guest binder has no inherited s_Rarity")
-            })?;
+            // Classic guest archetypes predate the rarity system.
+            .unwrap_or("common");
     let rarity = match canonicalize_source_document_record_key(rarity).as_str() {
         "common" => GuestRarity::Common,
         "uncommon" => GuestRarity::Uncommon,
