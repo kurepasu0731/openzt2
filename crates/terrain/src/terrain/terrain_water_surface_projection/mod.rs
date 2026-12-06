@@ -87,9 +87,7 @@ pub(super) fn project_changed_terrain_water_surfaces_and_waterfalls(
     mut region_state: WaterRegionMaterialProjectionQueries,
     transforms: TransformHelper,
 ) {
-    let Some(renderer_targets) = renderer_targets else {
-        return;
-    };
+    let elapsed_seconds = renderer_targets.as_deref().map_or(0.0, |targets| targets.elapsed_seconds);
     // A chunk's surfaces depend only on the water within it, so only chunks
     // holding changed points or changed regions are rebuilt.
     let mut changed_points = bevy::platform::collections::HashMap::<
@@ -206,20 +204,29 @@ pub(super) fn project_changed_terrain_water_surfaces_and_waterfalls(
             report("terrain pending");
             continue;
         };
-        let Some(water_material) =
-            authored_materials.get(terrain_asset.water_surface_effect_material())
-        else {
-            report("surface material pending");
-            continue;
-        };
-        let Some(water_pass_templates) = water_material
-            .evaluated_pass_material_assets_for_effect_quality(graphics_settings.effects)
-            .iter()
-            .map(|handle| effect_pass_materials.get(handle).cloned())
-            .collect::<Option<Vec<_>>>()
-        else {
-            report("surface passes pending");
-            continue;
+        let legacy_fixed_function = terrain_asset.uses_legacy_fixed_function();
+        let water_pass_templates = if legacy_fixed_function {
+            Vec::new()
+        } else {
+            if renderer_targets.is_none() {
+                continue;
+            }
+            let Some(water_material) =
+                authored_materials.get(terrain_asset.water_surface_effect_material())
+            else {
+                report("surface material pending");
+                continue;
+            };
+            let Some(templates) = water_material
+                .evaluated_pass_material_assets_for_effect_quality(graphics_settings.effects)
+                .iter()
+                .map(|handle| effect_pass_materials.get(handle).cloned())
+                .collect::<Option<Vec<_>>>()
+            else {
+                report("surface passes pending");
+                continue;
+            };
+            templates
         };
         let scum_required = terrain_asset
             .canonical_terrain_grid()
@@ -282,7 +289,7 @@ pub(super) fn project_changed_terrain_water_surfaces_and_waterfalls(
             } else {
                 None
             };
-        if water_pass_templates.len() != 2 {
+        if !legacy_fixed_function && water_pass_templates.len() != 2 {
             error!(
                 passes = water_pass_templates.len(),
                 "waterflat.fx did not produce its authored refraction and reflection passes"
@@ -323,9 +330,10 @@ pub(super) fn project_changed_terrain_water_surfaces_and_waterfalls(
         } else {
             "surface geometry ready"
         });
-        let medium_detail = graphics_settings.water_detail == FourLevelGraphicsDetail::Medium;
-        let low_detail =
-            graphics_settings.water_detail == FourLevelGraphicsDetail::Low || medium_detail;
+        let medium_detail = !legacy_fixed_function
+            && graphics_settings.water_detail == FourLevelGraphicsDetail::Medium;
+        let low_detail = legacy_fixed_function
+            || graphics_settings.water_detail == FourLevelGraphicsDetail::Low || medium_detail;
         if low_detail {
             let Some(low_groups) = construct_terrain_water_low_detail_mesh_groups(
                 chunk,
@@ -462,12 +470,15 @@ pub(super) fn project_changed_terrain_water_surfaces_and_waterfalls(
                     &mut effect_uniform_buffers,
                     &mut meshes,
                     waterfall_decal_pass_templates.as_deref(),
-                    renderer_targets.elapsed_seconds,
+                    elapsed_seconds,
                     chunk_entity,
                     mesh_group.waterfall_mesh_groups,
                 );
                 continue;
             }
+            let Some(renderer_targets) = renderer_targets.as_deref() else {
+                continue;
+            };
             let Some(presentation) = region_sources
                 .get(mesh_group.region_owner)
                 .and_then(|source| source.biome(terrain_asset))
@@ -543,7 +554,7 @@ pub(super) fn project_changed_terrain_water_surfaces_and_waterfalls(
                 let mut pass = pass_template.clone();
                 if !bind_authored_water_surface_textures(
                     &mut pass,
-                    &renderer_targets,
+                    renderer_targets,
                     terrain_asset,
                     presentation,
                 ) {
@@ -595,7 +606,7 @@ pub(super) fn project_changed_terrain_water_surfaces_and_waterfalls(
                 &mut effect_uniform_buffers,
                 &mut meshes,
                 waterfall_decal_pass_templates.as_deref(),
-                renderer_targets.elapsed_seconds,
+                elapsed_seconds,
                 chunk_entity,
                 mesh_group.waterfall_mesh_groups,
             );
