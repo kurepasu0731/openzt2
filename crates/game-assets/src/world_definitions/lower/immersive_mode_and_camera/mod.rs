@@ -115,7 +115,7 @@ fn bind_nested_authored_first_person_child_policy(
             hide_hud: photo,
             lock_subject: false,
             last_captured_photo_preview_frame_count: if photo {
-                required_number(record, &["lastPicWaitTime"])?
+                number_or(record, &["lastPicWaitTime"], 0)?
             } else {
                 0
             },
