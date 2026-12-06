@@ -184,6 +184,42 @@ mod tests {
     };
 
     #[test]
+    fn japanese_classic_catalogue_overrides_english_and_preserves_fallback() -> io::Result<()> {
+        let directory = TestDirectory::new()?;
+        let archive = directory.archive("entities.z2f", &[
+            ("lang/1033/ui.xml", br#"<ZT2Strings><LOC_STRING _locID="mainmenu:profile_default">Default</LOC_STRING><LOC_STRING _locID="test:fallback">Fallback</LOC_STRING></ZT2Strings>"#),
+            ("lang/1041/ui.xml", r#"<ZT2Strings><LOC_STRING _locID="mainmenu:profile_default">プレイヤー</LOC_STRING></ZT2Strings>"#.as_bytes()),
+        ])?;
+        let (source, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![archive])?;
+        let mut app = App::new();
+        app.register_asset_source(AssetSourceId::Default, source)
+            .insert_resource(archives)
+            .add_plugins((
+                TaskPoolPlugin::default(),
+                AssetPlugin::default(),
+                LocalizationAssetPlugin,
+            ));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            app.update();
+            let world = app.world();
+            let server = world.resource::<AssetServer>();
+            let index = world.resource::<LocalizationPrecedenceIndex>();
+            let assets = world.resource::<Assets<LocalizationAsset>>();
+            if !index.has_pending_catalogue_loads(server, assets) {
+                let view = index.borrow_loaded_localization_view(assets).unwrap();
+                assert_eq!(view.find_plain_localized_text(AssetId::from_key("mainmenu:profile_default")), Some("プレイヤー"));
+                assert_eq!(view.find_plain_localized_text(AssetId::from_key("test:fallback")), Some("Fallback"));
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(io::Error::other("classic localisation catalogue never settled"));
+            }
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
     fn malformed_catalogue_does_not_hide_valid_localisation() -> io::Result<()> {
         let directory = TestDirectory::new()?;
         let archive = directory.archive("localisation.z2f", &[
