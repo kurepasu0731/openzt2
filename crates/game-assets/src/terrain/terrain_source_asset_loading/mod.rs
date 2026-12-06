@@ -91,12 +91,29 @@ impl AssetLoader for TerrainSourceAssetLoader {
                 terrain_source.biome_names(),
             )?
         {
-            let water_material_source_bytes = load_context
-                .read_asset_bytes(water_material_source_path.clone())
-                .await
-                .map_err(|error| {
-                    io::Error::other(format!("{water_material_source_path}: {error}"))
-                })?;
+            let water_material_source_bytes = if self.asset_archives.is_classic_edition()
+                && water_material_source_path.eq_ignore_ascii_case("Materials/waterflat.xml")
+                && self.asset_archives.resolve_source_reference(
+                    std::path::Path::new("world/terrain.xml"), &water_material_source_path,
+                ).is_none()
+            {
+                // Compatibility-only neutral parameters for the unused advanced
+                // reflection/refraction pipeline. The fixed-function renderer
+                // uses the original biome textures, colours and water depths.
+                br#"<water>
+                    <reflection strength="0" ambient="255 255 255" tint="255 255 255" mapsize="1" bumpiness="0" falloff="1" fresnel="0"/>
+                    <refraction ambient="255 255 255" tint="255 255 255" mapsize="1" bumpiness="0" falloff="1"/>
+                    <geometric minAmplitude="0" maxAmplitude="0" chop="0"/>
+                    <ripple lifespan="1" startup="0" minAmplitude="0" maxAmplitude="0" chop="0"/>
+                </water>"#.to_vec()
+            } else {
+                load_context
+                    .read_asset_bytes(water_material_source_path.clone())
+                    .await
+                    .map_err(|error| {
+                        io::Error::other(format!("{water_material_source_path}: {error}"))
+                    })?
+            };
             source_documents.push(
                 parse_blue_fang_source_document(
                     AssetPath::new(&water_material_source_path),
