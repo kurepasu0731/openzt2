@@ -361,12 +361,14 @@ fn create_classic_terrain_material(
         emissive: [0.0; 3],
         glossiness: 4.0,
         base_texture: Some(texture(0)),
-        detail_texture: Some(texture(1)),
+        detail_texture: decal.then(|| texture(1)),
         glow_texture: None,
         gloss_texture: None,
         texture_effect: None,
         decal_0_texture: None,
-        texture_apply_mode: 2,
+        // The original terrain uses its composed surface colour directly.
+        // Do not multiply it by an unavailable world-light context.
+        texture_apply_mode: if decal { 2 } else { 0 },
         vertex_color_mode: 0,
         lighting_mode: 1,
         alpha_blend: decal,
