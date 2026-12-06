@@ -135,10 +135,16 @@ pub(super) fn bind_guest_policy(
             required_number(record, &["ZooFamePercentRateIncreasePerStar"])?,
             record,
         )? / 2,
-        rarity_thresholds: [
-            required_number(record, &["RareThreshold"])?,
-            required_number(record, &["UncommonThreshold"])?,
-        ],
+        // The 2004 manager does not divide guests into rarity buckets.
+        // Zero thresholds keep the selection in the common bucket.
+        rarity_thresholds: if record.value(&["RareThreshold", "UncommonThreshold"]).is_none() {
+            [0, 0]
+        } else {
+            [
+                required_number(record, &["RareThreshold"])?,
+                required_number(record, &["UncommonThreshold"])?,
+            ]
+        },
         price_adjustments,
         species_adjustment: GuestSpeciesAdjustment {
             species_per_adjustment: required_element_number(&species, &["NumSpeciesPerAdjust"])?,
