@@ -5,6 +5,7 @@ use bevy::{
 
 use super::{
     blue_fang_localization_catalog_lowering::BlueFangLocalizationCatalogLowering,
+    blue_fang_localization_locale_recognition::locale_identifier_from_blue_fang_source_path,
     localization_asset_types::LocalizationAsset,
 };
 use crate::source_document::{
@@ -30,17 +31,22 @@ impl AssetLoader for LocalizationAssetLoader {
         let source_path = load_context.path().path().to_string_lossy();
         let source_document = parse_blue_fang_source_document(AssetPath::new(&source_path), &bytes)
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+        let expected_locale = locale_identifier_from_blue_fang_source_path(&source_path)
+            .ok_or_else(|| std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "localization asset path has no recognized locale",
+            ))?;
         let mut lowering = BlueFangLocalizationCatalogLowering::default();
         lowering.add_source_document(&source_document)?;
         let localization_catalog = lowering
             .finish()
             .into_iter()
-            .find(|(locale, _)| locale.eq_ignore_ascii_case("en-US"))
+            .find(|(locale, _)| locale.eq_ignore_ascii_case(&expected_locale))
             .map(|(_, localization_catalog)| localization_catalog)
             .ok_or_else(|| {
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
-                    "source document contains no English localization",
+                    format!("source document contains no {expected_locale} localization"),
                 )
             })?;
         Ok(LocalizationAsset::from_localization_catalog(
