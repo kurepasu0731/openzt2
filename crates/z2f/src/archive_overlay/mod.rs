@@ -11,7 +11,7 @@ use zip::ZipArchive;
 use crate::{
     paths::normalize_asset_path_for_case_insensitive_archive_lookup, ArchiveSet,
     EnabledArchiveOverlayState, ResolvedArchiveEntry, ResolvedAssetChange, ResolvedAssetChangeKind,
-    WinningArchiveEntryLocation, Z2fArchiveEnabledStatus, REQUIRED_ARCHIVES,
+    WinningArchiveEntryLocation, Z2fArchiveEnabledStatus, is_required_base_archive_name,
 };
 
 impl ArchiveSet {
@@ -259,7 +259,7 @@ impl ArchiveSet {
 fn is_required_archive(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| REQUIRED_ARCHIVES.contains(&name))
+        .is_some_and(is_required_base_archive_name)
 }
 
 fn select_winning_entries_and_resolved_directories(
