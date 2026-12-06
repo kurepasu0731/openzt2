@@ -153,6 +153,7 @@ pub(super) fn validate_index_and_project_loaded_terrain_chunks(
             commands.entity(entity).insert(TerrainChunkRejected);
             continue;
         };
+        let classic = asset.uses_legacy_fixed_function();
         let Some(projected_terrain_effect_passes) = terrain_effect_passes
             .into_iter()
             .map(|mut pass| {
@@ -162,7 +163,7 @@ pub(super) fn validate_index_and_project_loaded_terrain_chunks(
                 )
                 .then_some(())?;
                 pass.clone_with_fixed_function_world_lighting_context(
-                    None,
+                    classic.then_some(false),
                     false,
                     TERRAIN_RENDER_LAYER,
                     &mut effect_uniform_buffers,
@@ -170,6 +171,7 @@ pub(super) fn validate_index_and_project_loaded_terrain_chunks(
             })
             .collect::<Option<Vec<_>>>()
         else {
+            warn!(?entity, coord = ?chunk.source_coord, classic, "terrain chunk material configuration failed");
             commands.entity(entity).insert(TerrainChunkRejected);
             continue;
         };
@@ -177,6 +179,7 @@ pub(super) fn validate_index_and_project_loaded_terrain_chunks(
             .into_iter()
             .map(|pass| effect_pass_materials.add(pass));
         let Some(material) = projected_materials.next() else {
+            warn!(?entity, coord = ?chunk.source_coord, classic, "terrain chunk has no drawable material pass");
             commands.entity(entity).insert(TerrainChunkRejected);
             continue;
         };
@@ -272,7 +275,7 @@ pub(super) fn apply_changed_effect_quality_to_projected_terrain_chunks(
                 )
                 .then_some(())?;
                 let pass = pass.clone_with_fixed_function_world_lighting_context(
-                    None,
+                    terrain_asset.uses_legacy_fixed_function().then_some(false),
                     false,
                     TERRAIN_RENDER_LAYER,
                     &mut effect_uniform_buffers,
