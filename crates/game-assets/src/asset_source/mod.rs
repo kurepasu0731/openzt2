@@ -149,9 +149,9 @@ impl AssetArchives {
             && result.as_ref().is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
         {
             if path == Path::new("ztapp4.xml") {
-                self.read_source(Path::new("ztapp.xml"))
+                return self.read_source(Path::new("ztapp.xml"));
             } else if let Ok(relative) = path.strip_prefix("data") {
-                self.read_source(relative)
+                return self.read_source(relative);
             } else {
                 result
             }
@@ -856,6 +856,26 @@ pub(crate) mod tests {
         Err(std::io::Error::other(format!(
             "compatible image source did not load {expected:?}"
         )))
+    }
+
+    #[test]
+    fn classic_aliases_use_original_root_and_shared_texture() -> std::io::Result<()> {
+        let directory = TestDirectory::new()?;
+        let base = directory.archive("entities.z2f", &[
+            ("shared/environmentmap_noon.tga", b"texture"),
+        ])?;
+        std::fs::write(directory.0.join("ztapp.xml"), b"classic application")?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base])?;
+        assert!(archives.is_classic_edition());
+        assert_eq!(archives.read_source(Path::new("ztapp4.xml"))?, b"classic application");
+        assert_eq!(archives.read_source(Path::new("data/shared/environmentmap_noon.tga"))?, b"texture");
+        assert_eq!(
+            archives.resolve_ui_reference(Path::new("world/env.xml"), "data/shared/environmentmap_noon.tga"),
+            Some(PathBuf::from("shared/environmentmap_noon.tga")),
+        );
+        std::fs::write(directory.0.join("ztapp4.xml"), b"explicit application")?;
+        assert_eq!(archives.read_source(Path::new("ztapp4.xml"))?, b"explicit application");
+        Ok(())
     }
 
     #[test]
