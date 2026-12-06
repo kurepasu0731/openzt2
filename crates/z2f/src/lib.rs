@@ -24,6 +24,37 @@ use zip::ZipArchive;
 /// Base archives required by the game installation.
 pub const REQUIRED_ARCHIVES: [&str; 3] = ["x300_000.z2f", "x301_000.z2f", "x302_000.z2f"];
 
+/// Split base archives in the original 2004 PC edition.
+pub const CLASSIC_REQUIRED_ARCHIVES: [&str; 17] = [
+    "ai.z2f",
+    "awards.z2f",
+    "biomes.z2f",
+    "config.z2f",
+    "entities.z2f",
+    "lang.z2f",
+    "location.z2f",
+    "maps.z2f",
+    "photo.z2f",
+    "photoch.z2f",
+    "scenario.z2f",
+    "schema.z2f",
+    "scripts.z2f",
+    "shared.z2f",
+    "sound.z2f",
+    "ui.z2f",
+    "world.z2f",
+];
+
+/// Whether an archive is original base content rather than a user mod.
+#[must_use]
+pub fn is_required_base_archive_name(name: &str) -> bool {
+    REQUIRED_ARCHIVES
+        .iter()
+        .chain(CLASSIC_REQUIRED_ARCHIVES.iter())
+        .any(|required| name.eq_ignore_ascii_case(required))
+        || name.eq_ignore_ascii_case("x001_000.z2f")
+}
+
 #[derive(Clone, PartialEq, Eq)]
 struct WinningArchiveEntryLocation {
     archive_priority_index: usize, // Position in the enabled priority-ordered archive set
