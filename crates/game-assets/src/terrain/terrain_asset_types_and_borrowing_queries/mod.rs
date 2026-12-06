@@ -11,6 +11,7 @@ use crate::scene_prefab::ScenePrefabAsset;
 
 #[derive(Asset, TypePath, Debug)]
 pub struct TerrainAsset {
+    pub(in crate::terrain) legacy_fixed_function: bool,
     pub(in crate::terrain) canonical_terrain_grid: TerrainGrid,
     /// Immutable source-membership index, not settled live water-side ownership.
     pub(in crate::terrain) authored_water_region_membership: Box<[u32]>,
@@ -33,6 +34,11 @@ pub struct TerrainAsset {
 }
 
 impl TerrainAsset {
+    /// The original split-archive edition has fixed-function water, not UC shaders.
+    pub fn uses_legacy_fixed_function(&self) -> bool {
+        self.legacy_fixed_function
+    }
+
     /// Resolves the saved configuration key through the DAT's biome-name order.
     /// An unknown key uses the first resolved configuration, as the source reader does.
     pub fn water_biome_for_region(&self, region_index: usize) -> Option<&TerrainBiome> {
