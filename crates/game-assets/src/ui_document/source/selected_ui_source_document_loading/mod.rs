@@ -71,6 +71,15 @@ pub(super) async fn load_primary_supporting_and_referenced_ui_source_documents(
                 .then(|| path.to_string_lossy().into_owned())
             }));
     for supporting_source_path in supporting_source_paths {
+        // The original release does not include the later find-animal overlay.
+        // Keep parsing errors fatal for any present document.
+        if asset_archives.is_classic_edition()
+            && supporting_source_path.eq_ignore_ascii_case("ui/layout/animalfindbuttons.xml")
+            && asset_archives.read_source(Path::new(&supporting_source_path))
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        {
+            continue;
+        }
         load_ui_source_document_once(
             &mut source_documents,
             &mut planned_source_paths,
