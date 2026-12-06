@@ -275,6 +275,14 @@ jobs:
           bash tools/release/nix/export-package.sh
       - name: Stage declared release artifacts
         run: python3 tools/release/release_targets.py stage '${{ matrix.id }}'
+      - name: Upload Windows test package
+        if: github.ref_type != 'tag' && matrix.id == 'windows-amd64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: openzt2-classic-windows-amd64
+          path: build/releases/windows-amd64/*.zip
+          if-no-files-found: error
+          retention-days: 14
       - name: Preserve Windows packages after installer failure
         if: failure() && matrix.platform == 'windows' && github.ref_type == 'tag'
         uses: actions/upload-artifact@v4
