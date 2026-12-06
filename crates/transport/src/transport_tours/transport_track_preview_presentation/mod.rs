@@ -44,6 +44,10 @@ pub(super) fn project_transport_track_construction_preview_authored_prefabs(
     let Some(definitions) = active_definitions.get(&definition_assets) else {
         return;
     };
+    // No track/preview needs a material until there is something to draw.
+    if previews.is_empty() {
+        return;
+    }
     let terrain_decal_material = asset_server.load::<MaterialAsset>(
         crate::transport_tours::transport_track_piece_presentation::AUTHORED_TERRAIN_DECAL_MATERIAL_PATH,
     );
