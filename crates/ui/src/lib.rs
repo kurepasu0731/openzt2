@@ -388,10 +388,23 @@ fn show_application_ui(mut commands: Commands, mut show: ResMut<UiRoleRequests>)
     show.request(UiDocumentRole::ApplicationRoot, owner);
 }
 
-fn show_in_game_hud(mut commands: Commands, mut show: ResMut<UiRoleRequests>) {
+fn show_in_game_hud(
+    mut commands: Commands,
+    mut show: ResMut<UiRoleRequests>,
+    archives: Option<Res<openzt2_game_assets::asset_source::AssetArchives>>,
+) {
     let owner = commands.spawn((InGameUiOwner, Visibility::Inherited)).id();
     show.request(UiDocumentRole::InGameHud, owner);
-    show.request(UiDocumentRole::InGamePersistentStatus, owner);
+    // Classic's shell owns its original status controls. The independent
+    // zoo-bucks overlay was introduced later and need not exist.
+    let missing_classic_status = archives.as_ref().is_some_and(|archives| {
+        archives.is_classic_edition()
+            && archives.read_source(std::path::Path::new("ui/layout/zoobucksdisplay.xml"))
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    });
+    if !missing_classic_status {
+        show.request(UiDocumentRole::InGamePersistentStatus, owner);
+    }
 }
 
 fn hide_in_game_hud(mut commands: Commands, owners: Query<Entity, With<InGameUiOwner>>) {
