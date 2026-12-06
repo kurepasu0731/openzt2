@@ -464,7 +464,11 @@ pub(super) fn bind_overhead_camera(
         edge_scroll: true,
         zoom_speed_samples,
         zoom_speed_sample_count,
-        sub_zero_zoom_multiplier: number(camera, "subZeroZoomMultiplier")?,
+        sub_zero_zoom_multiplier: if camera.attribute_named_any(&["subZeroZoomMultiplier"]).is_some() {
+            number(camera, "subZeroZoomMultiplier")?
+        } else {
+            1.0
+        },
         ground_acceleration_mps2: 0.0,
     });
     Ok(())
