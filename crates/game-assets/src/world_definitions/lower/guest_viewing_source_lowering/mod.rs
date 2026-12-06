@@ -113,8 +113,8 @@ pub(super) fn bind_guest_viewing_policy(
         .transpose()?
         .unwrap_or(0.75);
     Ok(GuestViewingPolicy {
-        ground_distance_m: required_number(record, &["viewingDistanceGround"])?,
-        ground_range_m: required_number(record, &["viewingRangeGround"])?,
+        ground_distance_m: required_number(record, &["viewingDistanceGround", "viewingDistance"])?,
+        ground_range_m: required_number(record, &["viewingRangeGround", "viewingRange"])?,
         guest_eye_height_m: required_number(record, &["guestViewHeight"])?,
         minimum_open_cells: required_number(record, &["minOpenAreaSize"])?,
         maximum_slope_cos,
