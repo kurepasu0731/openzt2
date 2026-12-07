@@ -24,6 +24,7 @@ use openzt2_interface_state::ui::pointer_capture_types::UiPointerCapture;
 use openzt2_world_state::world_spawn::world_membership_types::WorldRoot;
 
 use super::{
+    adoption_offer_inventory_types::AnimalAdoptionOfferInventory,
     animal_adoption_contracts::{
         AdoptAnimal, AnimalPlacementOperation, AnimalSpeciesAwaitingHabitatPlacement,
         BeginAnimalAdoptionPlacement, BeginAnimalRelocation,
@@ -135,6 +136,8 @@ pub(super) fn validate_selected_species_adoption_placement_preview(
     habitat_index: Res<HabitatIndex>,
     topology_grid: Res<TopologyGrid>,
     adoption_policy: Query<(Entity, Option<&AnimalAdoptionAvailabilityPolicy>), With<WorldRoot>>,
+    adoption_offer_inventories: Query<&AnimalAdoptionOfferInventory, With<WorldRoot>>,
+    archives: Option<Res<openzt2_game_assets::asset_source::AssetArchives>>,
     placement_sites: PlacementSiteQueries,
     hydrated_previews: Query<(), With<ObjectPlacementPreviewPrefabHydrated>>,
     mut previews: Query<(Entity, &mut ConstructionPreview)>,
@@ -158,6 +161,17 @@ pub(super) fn validate_selected_species_adoption_placement_preview(
     let Some(species) = species_index.find(animal_placement.species) else {
         return;
     };
+    let offer_unavailable = match animal_placement.operation {
+        AnimalPlacementOperation::Adoption { sex, offer_slot_index: Some(slot) } => {
+            let classic = archives.as_ref().is_some_and(|archives| archives.is_classic_edition());
+            !adoption_offer_inventories.get(world).ok().is_some_and(|inventory| {
+                inventory.offer_is_actionable_for_layout(
+                    usize::from(slot), species.id, sex.unwrap_or(Sex::Any), classic,
+                )
+            })
+        }
+        _ => false,
+    };
     for (preview_entity, mut preview) in &mut previews {
         if preview.definition != requested_prefab.0 {
             continue;
@@ -177,7 +191,7 @@ pub(super) fn validate_selected_species_adoption_placement_preview(
         } else if matches!(
             animal_placement.operation,
             AnimalPlacementOperation::Adoption { .. }
-        ) && !availability.enabled
+        ) && (!availability.enabled || offer_unavailable)
         {
             PlacementValidity::Invalid(PlacementFailure::Locked)
         } else if let Err(failure) = placement_sites.validate(
