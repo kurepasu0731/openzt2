@@ -194,6 +194,8 @@ mod tests {
             ("lang/1033/ui.xml", br#"<ZT2Strings><LOC_STRING _locID="mainmenu:profile_default">Default</LOC_STRING><LOC_STRING _locID="test:fallback">Fallback</LOC_STRING></ZT2Strings>"#),
             ("lang/1041/ui.xml", r#"<ZT2Strings><LOC_STRING _locID="mainmenu:profile_default">プレイヤー</LOC_STRING></ZT2Strings>"#.as_bytes()),
             ("lang/1041/readme.txt", b"Not a localization catalogue"),
+            ("lang/1041/calendar.xml", r#"<ZT2Strings><LOC_STRING _locID="locale:month_year">yy年MMM</LOC_STRING></ZT2Strings>"#.as_bytes()),
+            ("lang/1041/months.xml", r#"<ZT2Strings><LOC_STRING _locID="locale:january">1月</LOC_STRING></ZT2Strings>"#.as_bytes()),
         ])?;
         let (source, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![archive])?;
         let mut app = App::new();
@@ -215,6 +217,10 @@ mod tests {
                 let view = index.borrow_loaded_localization_view(assets).unwrap();
                 assert_eq!(view.find_plain_localized_text(AssetId::from_key("mainmenu:profile_default")), Some("プレイヤー"));
                 assert_eq!(view.find_plain_localized_text(AssetId::from_key("test:fallback")), Some("Fallback"));
+                let mut date = String::new();
+                view.write_localized_month_and_year(1, 7, &mut date).unwrap();
+                assert_eq!(date, "07年1月");
+                assert_eq!(index.localization_asset_handles().len(), 4);
                 return Ok(());
             }
             if Instant::now() >= deadline {
