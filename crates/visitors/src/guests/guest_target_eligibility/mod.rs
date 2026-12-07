@@ -29,6 +29,9 @@ pub(super) fn satisfies_guest_target_fact(
             if !distance_squared.is_finite() {
                 return false;
             }
+            if expected < 0 {
+                return false;
+            }
             let radius = expected as f32 / 65_536.0;
             let inside = distance_squared < radius * radius;
             if kind == BehaviorSpatialEligibilityFact::NotInSight {
@@ -43,7 +46,7 @@ pub(super) fn satisfies_guest_target_fact(
             let Some(level) = target_trash_level else {
                 return false;
             };
-            compare(i32::from(level) << 16, fact.comparison, expected)
+            compare(i32::from(level).saturating_mul(1 << 16), fact.comparison, expected)
         }
         BehaviorEligibilityFactInput::Spatial(
             kind @ (BehaviorSpatialEligibilityFact::SupportedSurface
@@ -94,6 +97,7 @@ mod tests {
         assert!(check(Some(0)));
         assert!(check(Some(99)));
         assert!(!check(Some(100)));
+        assert!(!check(Some(u16::MAX)));
         assert!(!check(None));
     }
 }
