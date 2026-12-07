@@ -56,6 +56,11 @@ pub fn push_memory(
         return;
     }
 
+    // A restored ring may have been saved with a larger authored capacity.
+    // Normalize its storage and cursor before either updating or replacing.
+    memories.entries.truncate(capacity);
+    memories.next = (usize::from(memories.next) % capacity) as u16;
+
     if let Some(existing) = memories
         .entries
         .iter_mut()
@@ -149,5 +154,33 @@ mod classic_guest_range_tests {
         assert_eq!(inclusive_u32(0, u32::MAX, u32::MAX), u32::MAX);
         assert_eq!(inclusive_u32(2, 4, 2), 4);
         assert_eq!(inclusive_u32(7, 3, 100), 7);
+    }
+}
+
+#[cfg(test)]
+mod classic_guest_memory_capacity_tests {
+    use super::*;
+    use bevy::prelude::World;
+
+    #[test]
+    fn restored_memory_ring_is_bounded_by_current_capacity() {
+        let mut world = World::new();
+        let a = world.spawn_empty().id();
+        let b = world.spawn_empty().id();
+        let c = world.spawn_empty().id();
+        let entry = |subject| GuestMemoryEntry {
+            subject,
+            kind: GuestMemoryKind::AnimalView,
+            value_permille: 1,
+            age_ticks: 0,
+        };
+        let mut memories = GuestMemories::new(2);
+        push_memory(&mut memories, entry(a), MemoryReplacement::Oldest);
+        push_memory(&mut memories, entry(b), MemoryReplacement::Oldest);
+        memories.active_capacity = 1;
+        memories.next = 9;
+        push_memory(&mut memories, entry(c), MemoryReplacement::Oldest);
+        assert_eq!(memories.entries.as_slice(), &[entry(c)]);
+        assert_eq!(memories.next, 0);
     }
 }
