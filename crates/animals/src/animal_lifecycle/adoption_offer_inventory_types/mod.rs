@@ -162,12 +162,23 @@ impl AnimalAdoptionOfferInventory {
     }
 
     pub fn offer_is_actionable(&self, slot_index: usize, species: AssetId, sex: Sex) -> bool {
-        self.slots.get(slot_index).is_some_and(|slot| {
-            slot.offers.into_iter().flatten().any(|offer| {
-                offer.species == species
-                    && offer.unlock_remaining_seconds <= 0.0
-                    && offer.remaining_for_sex(sex) != 0
-            })
+        self.offer_is_actionable_for_layout(slot_index, species, sex, false)
+    }
+
+    pub fn offer_is_actionable_for_layout(
+        &self,
+        slot_index: usize,
+        species: AssetId,
+        sex: Sex,
+        single_offer_layout: bool,
+    ) -> bool {
+        (0..if single_offer_layout { 1 } else { 2 }).any(|presentation_index| {
+            self.visible_offer_at_slot(slot_index, presentation_index, single_offer_layout)
+                .is_some_and(|(_, offer)| {
+                    offer.species == species
+                        && offer.unlock_remaining_seconds <= 0.0
+                        && offer.remaining_for_sex(sex) != 0
+                })
         })
     }
 }
@@ -193,7 +204,10 @@ mod classic_offer_visibility_tests {
         assert_eq!(inventory.actionable_offers(Sex::Female).count(), 2);
         assert_eq!(inventory.visible_offer_at_slot(0, 0, true), Some((0, &first)));
         assert_eq!(inventory.visible_offer_at_slot(0, 1, true), None);
+        assert!(!inventory.offer_is_actionable_for_layout(0, second.species(), Sex::Female, true));
+        assert!(inventory.offer_is_actionable_for_layout(0, second.species(), Sex::Female, false));
         inventory.slots[0].offers[0] = None;
+        assert!(inventory.offer_is_actionable_for_layout(0, second.species(), Sex::Female, true));
         assert_eq!(inventory.visible_offer_at_slot(0, 0, true), Some((1, &second)));
         assert_eq!(inventory.actionable_offers_for_layout(Sex::Female, true).next(), Some((0, &second)));
     }
