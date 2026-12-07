@@ -139,7 +139,7 @@ fn find_nearest_matching_donation_acceptor(
 
         let world_use_point = acceptor_transform.transform_point(use_point.local_point);
         let distance_squared = guest_position.distance_squared(world_use_point);
-        if distance_squared > maximum_distance_squared {
+        if !distance_squared.is_finite() || distance_squared > maximum_distance_squared {
             continue;
         }
 
