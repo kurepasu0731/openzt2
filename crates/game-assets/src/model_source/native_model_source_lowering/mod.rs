@@ -180,6 +180,16 @@ pub fn lower_native_model_source(
     }
 }
 
+/// Lower a legacy light-only NIF without requiring renderable geometry or GLB.
+pub(crate) fn lower_legacy_light_scene(
+    path: &str,
+    bytes: &[u8],
+) -> Result<openzt2_game_data::scene_prefab::ScenePrefabDocument> {
+    let document = NetImmerseNifDocument::parse(path.to_owned(), bytes)?;
+    let lod = NetImmerseSelectedBoneLevelOfDetail::from_document(&document);
+    Ok(lower_netimmerse_scene_prefab(&document, &lod, path, None, None)?)
+}
+
 pub fn native_model_scene_labelled_asset_path(native_model_asset_path: &str) -> String {
     // Loader dispatch happens before the archive's case-insensitive lookup.
     let path = z2f::paths::normalize_asset_path_for_case_insensitive_archive_lookup(Path::new(
