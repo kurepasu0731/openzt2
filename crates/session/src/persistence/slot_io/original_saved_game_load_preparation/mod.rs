@@ -128,6 +128,7 @@ pub(super) fn prepare_original_saved_world_assets(
 #[derive(bevy::ecs::system::SystemParam)]
 pub(in crate::persistence) struct OriginalSavedGamePreparationAssets<'w> {
     originals: Res<'w, Assets<OriginalSavedGameAsset>>,
+    archives: Option<Res<'w, openzt2_game_assets::asset_source::AssetArchives>>,
     terrains: Res<'w, Assets<TerrainAsset>>,
     server: Res<'w, AssetServer>,
     definitions: Res<'w, Assets<openzt2_game_assets::world_definitions::world_definition_document_asset_and_demand_loaded_dependency_paths::WorldDefinitionAsset>>,
@@ -205,6 +206,7 @@ pub(in crate::persistence) fn complete_original_saved_game_preparation(
                 definitions,
                 species,
                 crowd,
+                assets.archives.as_ref().is_some_and(|archives| archives.is_classic_edition()),
             )
             .map(Some)
             .map_err(|error| error.to_string())

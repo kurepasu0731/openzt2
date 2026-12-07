@@ -35,12 +35,13 @@ pub(super) fn encode_original_saved_game_snapshot(
     definitions: WorldDefinitionsView<'_>,
     species: SpeciesView<'_>,
     crowd: AudioCrowdPolicy,
+    classic: bool,
 ) -> io::Result<Vec<u8>> {
     let context = unique_child(&saved.document.root, "BFContext")?;
     let status = unique_child(context, "ZTStatus")?;
     let economy_manager = unique_child(context, "ZTEconomyMgr")?;
     validate_saved_status_progression(status)?;
-    validate_inactive_managers(context)?;
+    validate_inactive_managers(context, classic)?;
     let start = saved
         .source
         .document
@@ -113,16 +114,20 @@ pub(super) fn encode_original_saved_game_snapshot(
         unique_child(context,"ZTScenarioMgr")?,definition,&saved.source.document.scenario_script_bindings,document.id(),scripts,script_index,clock.tick,
         ||{let id=next;next=next.checked_add(1).ok_or_else(||invalid("saved scenario identifiers are exhausted"))?;Ok(id)},
     )?;
-    let favourite =
-        super::original_saved_game_favorite_conversion::read_original_saved_favourite_animal_trend(
-            unique_child(context, "ZTFavoriteAnimalMgr")?,
+    let favourite = match optional_unique_child(context, "ZTFavoriteAnimalMgr")? {
+        Some(manager) => super::original_saved_game_favorite_conversion::read_original_saved_favourite_animal_trend(
+            manager,
             |name| {
                 let id = AssetId::from_key(&canonicalize_source_document_record_key(name));
                 species.find(id).map(|_| id).ok_or_else(|| {
                     invalid(format!("saved favourite species {name} is unavailable"))
                 })
             },
-        )?;
+        )?,
+        None if classic && definitions.guest_favourite_animal_trend().is_none() =>
+            openzt2_zoo_state::guests::guest_favourite_animal_trend_types::GuestFavouriteAnimalTrend::new(None),
+        None => return Err(invalid("saved context has no ZTFavoriteAnimalMgr")),
+    };
     let map = saved
         .source
         .document
@@ -184,7 +189,7 @@ pub(super) fn encode_original_saved_game_snapshot(
     Ok(bytes)
 }
 
-fn validate_inactive_managers(context: &OrderedSourceDocumentNode) -> io::Result<()> {
+fn validate_inactive_managers(context: &OrderedSourceDocumentNode, classic: bool) -> io::Result<()> {
     for record in context.element_children() {
         if !matches!(
             record.name.as_str(),
@@ -229,7 +234,13 @@ fn validate_inactive_managers(context: &OrderedSourceDocumentNode) -> io::Result
         "ZTTourRecorderData",
         "ZTAIAmbientsMgr",
     ] {
-        let manager = unique_child(context, name)?;
+        let manager = match optional_unique_child(context, name)? {
+            Some(manager) => manager,
+            // Jeep/sky-tram tours were introduced after the base game.
+            // Do not synthesize a manager or ignore any present active state.
+            None if classic && matches!(name, "ZTTourData" | "ZTTourDataAttr" | "ZTTourDataFeedback" | "ZTTourRecorderData") => continue,
+            None => return Err(invalid(format!("{} has no {name}", context.name))),
+        };
         for (attribute, _) in manager.attributes() {
             let understood = matches!(attribute, "version" | "safehandledobjid")
                 || (attribute == "cleanupInterval"
@@ -373,10 +384,15 @@ fn unique_child<'a>(
     node: &'a OrderedSourceDocumentNode,
     name: &str,
 ) -> io::Result<&'a OrderedSourceDocumentNode> {
+    optional_unique_child(node, name)?.ok_or_else(|| invalid(format!("{} has no {name}", node.name)))
+}
+
+fn optional_unique_child<'a>(
+    node: &'a OrderedSourceDocumentNode,
+    name: &str,
+) -> io::Result<Option<&'a OrderedSourceDocumentNode>> {
     let mut matching = node.element_children().filter(|child| child.name == name);
-    let result = matching
-        .next()
-        .ok_or_else(|| invalid(format!("{} has no {name}", node.name)))?;
+    let result = matching.next();
     if matching.next().is_some() {
         return Err(invalid(format!("{} repeats {name}", node.name)));
     }
