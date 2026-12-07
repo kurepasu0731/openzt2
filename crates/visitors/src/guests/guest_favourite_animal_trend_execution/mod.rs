@@ -35,6 +35,7 @@ pub(super) fn initialize_loaded_world_guest_favourite_animal_trends(
     definitions: Res<Assets<WorldDefinitionAsset>>,
     active: Res<WorldDefinitions>,
     arrivals: Option<ResMut<GuestArrivalState>>,
+    archives: Option<Res<openzt2_game_assets::asset_source::AssetArchives>>,
     mut failed: MessageWriter<
         openzt2_zoo_state::guests::guest_simulation_types::GuestArrivalFailed,
     >,
@@ -53,17 +54,25 @@ pub(super) fn initialize_loaded_world_guest_favourite_animal_trends(
     if definitions.has_pending_assets() {
         return;
     }
-    if definitions.guest_favourite_animal_trend().is_none() {
+    let has_policy = definitions.guest_favourite_animal_trend().is_some();
+    let absent_classic_policy = !has_policy && classic_favourite_policy_is_absent(archives.as_deref());
+    if !has_policy && !absent_classic_policy {
         failed.write(openzt2_zoo_state::guests::guest_simulation_types::GuestArrivalFailed {
             reason: openzt2_zoo_state::guests::guest_simulation_types::GuestArrivalFailure::MissingPolicy,
         });
         return;
     }
     for root in &roots {
-        let trend = create_guest_favourite_animal_trend(
-            definitions.animal_adoption_species_eligibility(),
-            &mut arrivals.rng,
-        );
+        let trend = if has_policy {
+            create_guest_favourite_animal_trend(
+                definitions.animal_adoption_species_eligibility(),
+                &mut arrivals.rng,
+            )
+        } else {
+            // No authored trend manager: leave the optional preference empty.
+            info!("classic zoo has no favourite-animal policy; starting without trends");
+            GuestFavouriteAnimalTrend::new(None)
+        };
         commands.entity(root).insert(trend);
     }
 }
@@ -111,6 +120,17 @@ pub(super) fn choose_favourite_animal_for_spawned_guest<'a>(
         choose_species(&all_species, random)
     });
     favourite
+}
+
+/// A present but invalid policy is still an error, as is missing UC content.
+pub(super) fn classic_favourite_policy_is_absent(
+    archives: Option<&openzt2_game_assets::asset_source::AssetArchives>,
+) -> bool {
+    archives.is_some_and(|archives| {
+        archives.is_classic_edition()
+            && archives.read_source(std::path::Path::new("config/favorite.xml"))
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    })
 }
 
 fn choose_species(species: &BTreeSet<AssetId>, random: &mut DeterministicRng) -> Option<AssetId> {
