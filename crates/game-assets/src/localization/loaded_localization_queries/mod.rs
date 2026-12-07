@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use openzt2_game_data::{
     localization::{
-        LocalizationFormatArgument, LocalizationFormatError, LocalizationRichContentNode,
+        LocalizationDateFormatToken, LocalizationFormatArgument, LocalizationFormatError, LocalizationRichContentNode,
         LocalizationTextPresentation,
     },
     AssetId,
@@ -108,20 +108,23 @@ impl<'a> LoadedLocalizationView<'a> {
         year: u16,
         target: &mut impl std::fmt::Write,
     ) -> Result<(), LocalizationFormatError> {
-        self.localization_precedence_index
-            .localization_asset_handles()
-            .iter()
-            .rev()
-            .filter_map(|handle| self.localization_assets.get(handle))
-            .find(|asset| {
-                !asset
-                    .localization_catalog
-                    .localized_month_and_year_format_tokens
-                    .is_empty()
-            })
+        let format = &self.find_localization_asset_for_entry(AssetId::from_key("locale:month_year"))
             .ok_or(LocalizationFormatError::MissingKey)?
             .localization_catalog
-            .write_localized_month_and_year(month, year, target)
+            .localized_month_and_year_format_tokens;
+        if format.is_empty() || !(1..=12).contains(&month) {
+            return Err(LocalizationFormatError::MissingKey);
+        }
+        for token in format {
+            match token {
+                LocalizationDateFormatToken::Literal(text) => target.write_str(text),
+                LocalizationDateFormatToken::MonthAbbreviation => target.write_str(
+                    self.localized_month_abbreviation(month).ok_or(LocalizationFormatError::MissingKey)?,
+                ),
+                LocalizationDateFormatToken::Year => write!(target, "{year:02}"),
+            }.map_err(LocalizationFormatError::Write)?;
+        }
+        Ok(())
     }
 
     fn find_localization_asset_for_entry(
