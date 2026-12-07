@@ -401,3 +401,35 @@ fn optional_unique_child<'a>(
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
 }
+
+#[cfg(test)]
+mod classic_saved_manager_tests {
+    use super::*;
+    use openzt2_game_assets::source_document::{
+        blue_fang_source_document_parsing::parse_blue_fang_source_document, path::AssetPath,
+    };
+
+    fn context_with(tours: &str) -> openzt2_game_assets::source_document::ordered_source_document_types::OrderedSourceDocument {
+        let xml = format!(r#"<BFContext>
+            <BFGElevatedTileSerializer/><ZTFeedbackMgr/><ZTAIStaffMgr cleanupInterval="10"/>
+            <ZTAdoptionMgr/><ZTAwardMgr uipanel="ZTAwardPanel"/><ZTAIAmbientsMgr cleanupInterval="5"/>
+            <ZTPhotoChallengesComponent name="bogusChallengeSetName"/>
+            <BFGManager><deleteRecordList/><entityList/></BFGManager>
+            {tours}
+        </BFContext>"#);
+        parse_blue_fang_source_document(AssetPath::new("saved/world.zt2"), xml.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn classic_context_can_omit_only_inactive_expansion_tour_managers() {
+        let absent = context_with("");
+        assert!(validate_inactive_managers(&absent.root, true).is_ok());
+        assert!(validate_inactive_managers(&absent.root, false).is_err());
+        let present = context_with("<ZTTourData/><ZTTourDataAttr/><ZTTourDataFeedback/><ZTTourRecorderData/>");
+        assert!(validate_inactive_managers(&present.root, false).is_ok());
+        let active = context_with("<ZTTourData><ActiveTour/></ZTTourData>");
+        assert!(validate_inactive_managers(&active.root, true).is_err());
+        let duplicate = context_with("<ZTTourData/><ZTTourData/>");
+        assert!(validate_inactive_managers(&duplicate.root, true).is_err());
+    }
+}
