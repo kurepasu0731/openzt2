@@ -29,7 +29,8 @@ pub fn lower_saved_world_map_metadata(
             "saved map has no BFContext or saveRoot",
         ));
     }
-    let roots = document.root.element_children().collect::<Vec<_>>();
+    let context = saved_world_context(document)?;
+    let roots = context.element_children().collect::<Vec<_>>();
     let data = unique_descendant(document, &roots, "ZTMapData")?;
     let world = unique_descendant(document, &roots, "ZTWorldMgr")?;
     let environment = required(document, world, "environment")?;
@@ -70,18 +71,7 @@ pub fn lower_saved_world_map_metadata(
 pub fn saved_world_mode_flags(
     document: &OrderedSourceDocument,
 ) -> io::Result<WorldMapSupportedGameModeFlags> {
-    let roots = document.root.element_children().collect::<Vec<_>>();
-    let context = match local(&document.root.name) {
-        "BFContext" => &document.root,
-        "saveRoot" => unique_descendant(document, &roots, "BFContext")?,
-        _ => {
-            return Err(at(
-                document,
-                &document.root,
-                "saved map has no BFContext or saveRoot",
-            ));
-        }
-    };
+    let context = saved_world_context(document)?; 
     let template = required(document, context, "templateFile")?;
     let path = crate::source_document::path::AssetPath::new(template).key();
     match path.as_str() {
@@ -94,6 +84,29 @@ pub fn saved_world_mode_flags(
             format!("unsupported saved world mode template {template}"),
         )),
     }
+}
+
+fn saved_world_context(document: &OrderedSourceDocument) -> io::Result<&OrderedSourceDocumentNode> {
+    let roots = document.root.element_children().collect::<Vec<_>>();
+    let context = match local(&document.root.name) {
+        "BFContext" => &document.root,
+        "saveRoot" => {
+            let mut contexts = roots.iter().copied().filter(|node| local(&node.name) == "BFContext");
+            let context = contexts.next().ok_or_else(|| at(document, &document.root, "saved map has no direct BFContext"))?;
+            if contexts.next().is_some() {
+                return Err(at(document, &document.root, "saved map has multiple BFContext nodes"));
+            }
+            context
+        },
+        _ => {
+            return Err(at(
+                document,
+                &document.root,
+                "saved map has no BFContext or saveRoot",
+            ));
+        }
+    };
+    Ok(context)
 }
 
 fn unique_descendant<'a>(
@@ -145,6 +158,26 @@ mod tests {
             decode_world_scenario_document_source, encode_world_scenario_document_source,
         },
     };
+
+    #[test]
+    fn direct_and_wrapped_saved_contexts_produce_the_same_map_metadata() -> io::Result<()> {
+        let context = r#"<BFContext templateFile="config/freeform_mode.xml">
+            <ZTMapData name="mapname:test" size="mapsize:small" biome="grassland" location="test"/>
+            <ZTWorldMgr environment="world/environments/test.xml"/>
+        </BFContext>"#;
+        let parse = |xml: &str| parse_blue_fang_source_document(
+            AssetPath::new("saved/world.zt2"), xml.as_bytes(),
+        ).map_err(io::Error::other);
+        let direct = parse(context)?;
+        let wrapped = parse(&format!("<saveRoot>{context}</saveRoot>"))?;
+        let lower = |document: &OrderedSourceDocument| lower_saved_world_map_metadata(
+            document, AssetId::from_key("same_save"), "original-saves://test/saved/terrain.dat", None,
+        );
+        assert_eq!(lower(&direct)?.document.maps, lower(&wrapped)?.document.maps);
+        let nested = parse(&format!("<saveRoot><Other>{context}</Other></saveRoot>"))?;
+        assert!(lower(&nested).is_err());
+        Ok(())
+    }
 
     #[test]
     fn saved_map_identity_and_dependencies_survive_source_encoding() -> io::Result<()> {
