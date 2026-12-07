@@ -288,6 +288,8 @@ pub struct RequestGuestArrivals {
 pub enum GuestArrivalFailure {
     MissingPolicy,
     MissingEntrance,
+    /// No loaded guest archetype can be selected for an arriving visitor.
+    MissingGuestArchetype,
     /// The guest definition lacks one of the authored need state variables.
     MissingNeedRows(AssetId),
     /// The guest's world object is not among the loaded definitions.
