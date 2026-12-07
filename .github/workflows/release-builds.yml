@@ -275,7 +275,7 @@ jobs:
             Invoke-ClassicRegression 'openzt2_information' 'adoption_activation_integrity_tests'
             Invoke-ClassicRegression 'openzt2_zoo_state' 'classic_guest_range_tests'
             Invoke-ClassicRegression 'openzt2_zoo_state' 'classic_guest_memory_capacity_tests'
-            foreach ($filter in @('guest_arrival_grid_tests', 'guest_arrival_eligibility_tests', 'guest_destination_world_tests', 'guest_target_eligibility::tests', 'classic_fame_tests', 'delay_tests', 'entrance_displacement_follows_the_gate_and_stops_inside_the_map')) {
+            foreach ($filter in @('guest_arrival_grid_tests', 'guest_arrival_eligibility_tests', 'classic_guest_spawn_probability_tests', 'guest_destination_world_tests', 'guest_target_eligibility::tests', 'classic_fame_tests', 'delay_tests', 'entrance_displacement_follows_the_gate_and_stops_inside_the_map')) {
               Invoke-ClassicRegression 'openzt2_visitors' $filter
             }
           }

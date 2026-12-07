@@ -295,3 +295,54 @@ mod guest_arrival_grid_tests {
         assert!(clamp_guest_position_to_navigation_grid(Vec3::ZERO, &grid).is_none());
     }
 }
+
+#[cfg(test)]
+mod classic_guest_spawn_probability_tests {
+    use super::*;
+    use openzt2_game_data::world_definitions::guest_simulation_definitions::{
+        GuestNeedSurveyPolicy, GuestNeedSurveySignals, GuestPriceAdjustment, GuestSpeciesAdjustment,
+    };
+
+    #[test]
+    fn zero_base_probability_preserves_classic_minimum_arrival_rate() {
+        // Synthetic policy with the measured base-game probability and delay values.
+        let policy = GuestGenerationPolicy {
+            enabled: true,
+            use_test_type: false,
+            maximum_guests_base: 30,
+            maximum_guests_per_half_star: 10,
+            spawn_at_entrance: true,
+            arrival_offset_m: [0.0, -100.0],
+            departure_offset_m: [-2.0, -100.0],
+            delay_ns: [1_000_000_000, 6_000_000_000],
+            default_emitter_m: [100.0, 100.0],
+            stagger: false,
+            stagger_square_m: 10.0,
+            base_spawn_probability: 0.0,
+            minimum_spawn_rate: 0.15,
+            normal_admission_cents: [2400, 1200],
+            fame_rate_increase_permille_per_half_star: 50,
+            rarity_thresholds: [0, 0],
+            price_adjustments: vec![GuestPriceAdjustment {
+                percent_range: [0.0, 100.0],
+                percent_delta: 0.0,
+                percent_adjustment: 0.0,
+            }],
+            species_adjustment: GuestSpeciesAdjustment {
+                species_per_adjustment: 0,
+                percent_per_adjustment: 0.0,
+                maximum_percent_adjustment: 0.0,
+            },
+            need_survey: GuestNeedSurveyPolicy {
+                check_interval_ns: 5_000_000_000,
+                maximum_critical_hits_per_month: 5.0,
+                maximum_education_points_per_view: 10.0,
+                maximum_entertainment_points_per_view: 20.0,
+                monitored: GuestNeedSurveySignals::EMPTY,
+            },
+        };
+        for half_stars in [0, 1, 10] {
+            assert_eq!(guest_spawn_probability(&policy, half_stars, 2400, 1), 0.15);
+        }
+    }
+}
