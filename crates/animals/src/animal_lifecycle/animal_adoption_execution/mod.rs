@@ -40,6 +40,7 @@ pub(super) fn request_animal_adoption_payment_or_unpaid_spawn(
     mut commands: Commands,
     mut adoption_requests: MessageReader<AdoptAnimal>,
     zoo_seed: Res<ZooSeed>,
+    archives: Option<Res<openzt2_game_assets::asset_source::AssetArchives>>,
     species_assets: Res<Assets<SpeciesAsset>>,
     species_index: Res<SpeciesAssets>,
     world_definition_assets: Res<Assets<WorldDefinitionAsset>>,
@@ -90,10 +91,11 @@ pub(super) fn request_animal_adoption_payment_or_unpaid_spawn(
                 .get(world_membership.root)
                 .ok()
                 .is_some_and(|inventory| {
-                    inventory.offer_is_actionable(
+                    inventory.offer_is_actionable_for_layout(
                         offer_slot_index,
                         adoption_request.species,
                         resolved_components.sex,
+                        archives.as_ref().is_some_and(|archives| archives.is_classic_edition()),
                     )
                 });
             if !offer_is_actionable {
