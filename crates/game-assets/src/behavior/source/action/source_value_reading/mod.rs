@@ -1,6 +1,7 @@
 //! Shared conversion of behavior action attributes into canonical scalar and identifier values.
 
 use std::io;
+use crate::source_document::blue_fang_source_numeric_lexeme::parse_blue_fang_source_numeric_lexeme;
 
 use openzt2_game_data::AssetId;
 
@@ -33,12 +34,11 @@ pub(super) fn read_optional_float_attribute(
     source_node
         .attribute(attribute_name)
         .map(|authored_number| {
-            authored_number
-                .trim_end_matches(['f', 'F'])
-                .parse()
-                .map_err(|_| {
+            parse_blue_fang_source_numeric_lexeme::<f32>(authored_number)
+                .filter(|number| number.is_finite())
+                .ok_or_else(|| {
                     invalid_behavior_source_data(format!(
-                        "{} has invalid {attribute_name}",
+                        "{} has invalid {attribute_name}: {authored_number:?}",
                         source_node.name
                     ))
                 })
@@ -57,16 +57,15 @@ pub(super) fn read_nonnegative_centimetres_attribute(
 pub(in crate::behavior::source) fn convert_authored_scalar_to_q16(
     authored_scalar: &str,
 ) -> io::Result<i32> {
-    let trimmed_scalar = authored_scalar.trim_end_matches(['f', 'F']);
+    let trimmed_scalar = authored_scalar.trim();
     if trimmed_scalar.eq_ignore_ascii_case("true") {
         return Ok(1 << 16);
     }
     if trimmed_scalar.eq_ignore_ascii_case("false") {
         return Ok(0);
     }
-    let value = trimmed_scalar
-        .parse::<f32>()
-        .map_err(|_| invalid_behavior_source_data("invalid behavior scalar"))?;
+    let value = parse_blue_fang_source_numeric_lexeme::<f32>(trimmed_scalar)
+        .ok_or_else(|| invalid_behavior_source_data(format!("invalid behavior scalar {authored_scalar:?}")))?;
     let scaled = (f64::from(value) * 65_536.0).round();
     if !scaled.is_finite() || scaled < f64::from(i32::MIN) || scaled > f64::from(i32::MAX) {
         return Err(invalid_behavior_source_data(
