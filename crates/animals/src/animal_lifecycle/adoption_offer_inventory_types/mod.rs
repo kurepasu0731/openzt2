@@ -51,7 +51,7 @@ impl AnimalAdoptionOffer {
         match sex {
             Sex::Female => self.remaining_by_sex[0],
             Sex::Male => self.remaining_by_sex[1],
-            Sex::Any => self.remaining_by_sex.into_iter().sum(),
+            Sex::Any => self.remaining_by_sex[0].saturating_add(self.remaining_by_sex[1]),
         }
     }
 }
@@ -186,6 +186,14 @@ impl AnimalAdoptionOfferInventory {
 #[cfg(test)]
 mod classic_offer_visibility_tests {
     use super::*;
+
+    #[test]
+    fn combined_stock_count_does_not_overflow() {
+        let offer = AnimalAdoptionOffer::from_restored_adoption_offer_state(
+            AssetId::from_key("synthetic_stock"), [u16::MAX, 1], 0.0, None, 0.0,
+        );
+        assert_eq!(offer.remaining_for_sex(Sex::Any), u16::MAX);
+    }
 
     #[test]
     fn single_offer_layout_preserves_restored_secondary_without_selecting_hidden_offers() {
