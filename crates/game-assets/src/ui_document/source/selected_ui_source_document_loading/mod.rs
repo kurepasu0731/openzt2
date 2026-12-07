@@ -71,9 +71,9 @@ pub(super) async fn load_primary_supporting_and_referenced_ui_source_documents(
                 .then(|| path.to_string_lossy().into_owned())
             }));
     for supporting_source_path in supporting_source_paths {
-        // The original release does not include the later find-animal overlay.
-        // Keep parsing errors fatal for any present document.
-        if is_absent_classic_animal_alert_overlay(asset_archives, &supporting_source_path) {
+        // The original release lacks the later animal alert overlay and
+        // locked adoption slot layout. Keep errors fatal for present documents.
+        if is_absent_classic_optional_ui_document(asset_archives, &supporting_source_path) {
             continue;
         }
         load_ui_source_document_once(
@@ -131,12 +131,14 @@ async fn load_ui_source_document_once(
     Ok(())
 }
 
-fn is_absent_classic_animal_alert_overlay(
+fn is_absent_classic_optional_ui_document(
     archives: &crate::asset_source::AssetArchives,
     source_path: &str,
 ) -> bool {
     archives.is_classic_edition()
-        && source_path.eq_ignore_ascii_case("ui/layout/animalfindbuttons.xml")
+        && ["ui/layout/animalfindbuttons.xml", "ui/layout/blankslot.xml"]
+            .iter()
+            .any(|path| source_path.eq_ignore_ascii_case(path))
         && archives.read_source(Path::new(source_path))
             .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
 }
@@ -153,9 +155,10 @@ mod tests {
         let directory = TestDirectory::new()?;
         let archive = directory.archive("entities.z2f", &[("ui/layout/shell.xml", b"<root/>")])?;
         let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![archive])?;
-        assert!(is_absent_classic_animal_alert_overlay(&archives, "ui/layout/animalfindbuttons.xml"));
-        assert!(!is_absent_classic_animal_alert_overlay(&archives, "ui/layout/shell.xml"));
-        assert!(!is_absent_classic_animal_alert_overlay(&archives, "ui/layout/hotkeys.xml"));
+        assert!(is_absent_classic_optional_ui_document(&archives, "ui/layout/animalfindbuttons.xml"));
+        assert!(is_absent_classic_optional_ui_document(&archives, "ui/layout/blankslot.xml"));
+        assert!(!is_absent_classic_optional_ui_document(&archives, "ui/layout/shell.xml"));
+        assert!(!is_absent_classic_optional_ui_document(&archives, "ui/layout/hotkeys.xml"));
         Ok(())
     }
 
@@ -165,10 +168,11 @@ mod tests {
         let path = "ui/layout/animalfindbuttons.xml";
         let classic = directory.archive("entities.z2f", &[(path, b"<root/>")])?;
         let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![classic])?;
-        assert!(!is_absent_classic_animal_alert_overlay(&archives, path));
+        assert!(!is_absent_classic_optional_ui_document(&archives, path));
         let uc = directory.archive("x300_000.z2f", &[("ui/layout/shell.xml", b"<root/>")])?;
         let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![uc])?;
-        assert!(!is_absent_classic_animal_alert_overlay(&archives, path));
+        assert!(!is_absent_classic_optional_ui_document(&archives, path));
+        assert!(!is_absent_classic_optional_ui_document(&archives, "ui/layout/blankslot.xml"));
         Ok(())
     }
 }
