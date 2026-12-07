@@ -110,6 +110,7 @@ pub(crate) fn apply_authored_adoption_catalogue_tab_initialization(
 pub(crate) fn select_first_available_species_after_adoption_catalogue_and_offer_inventory_are_both_available(
     adoption_lists: Query<(Ref<UiTablePolicy>, &UiDocumentOwner)>,
     selected_genders: Query<&AnimalCatalogueGender>,
+    archives: Option<Res<openzt2_game_assets::asset_source::AssetArchives>>,
     inventories: Query<Ref<AnimalAdoptionOfferInventory>, With<WorldRoot>>,
     mut selected_catalogue_entry: ResMut<SelectedCatalogueEntry>,
 ) {
@@ -125,7 +126,8 @@ pub(crate) fn select_first_available_species_after_adoption_catalogue_and_offer_
         let sex = selected_genders
             .get(document_owner.0)
             .map_or(Sex::Female, |gender| gender.0);
-        let mut actionable_offers = inventory.actionable_offers(sex);
+        let classic = archives.as_ref().is_some_and(|archives| archives.is_classic_edition());
+        let mut actionable_offers = inventory.actionable_offers_for_layout(sex, classic);
         let Some((_, first_offer)) = actionable_offers.next() else {
             continue;
         };
@@ -145,6 +147,7 @@ pub(crate) fn request_authored_adoption_list_row_count(
     active_world_definitions: Res<WorldDefinitions>,
     adoption_lists: Query<(Entity, Ref<UiTablePolicy>, &UiDocumentOwner)>,
     selected_genders: Query<Ref<AnimalCatalogueGender>>,
+    archives: Option<Res<openzt2_game_assets::asset_source::AssetArchives>>,
     inventories: Query<Ref<AnimalAdoptionOfferInventory>, With<WorldRoot>>,
     mut row_count_requests: MessageWriter<SetUiListRowCount>,
 ) {
@@ -157,7 +160,12 @@ pub(crate) fn request_authored_adoption_list_row_count(
     let Ok(inventory) = inventories.single() else {
         return;
     };
-    let displayed_slot_count = maximum_authored_animal_adoption_offer_slot_count(configuration);
+    let displayed_slot_count = if archives.as_ref().is_some_and(|archives| archives.is_classic_edition()) {
+        // Classic has no locked-slot artwork; show only currently usable slots.
+        inventory.slot_count().min(usize::from(u16::MAX)) as u16
+    } else {
+        maximum_authored_animal_adoption_offer_slot_count(configuration)
+    };
 
     for (list_entity, table_policy, document_owner) in &adoption_lists {
         let selected_gender = selected_genders.get(document_owner.0).ok();
@@ -203,6 +211,7 @@ pub(crate) fn project_adoption_catalogue_entries_to_authored_rows(
     selected_genders: Query<Ref<AnimalCatalogueGender>>,
     inventories: Query<Ref<AnimalAdoptionOfferInventory>, With<WorldRoot>>,
     selected_catalogue_entry: Res<SelectedCatalogueEntry>,
+    archives: Option<Res<openzt2_game_assets::asset_source::AssetArchives>>,
     child_entities: Query<&Children>,
     mut visual_images: Query<
         (Entity, Option<&mut ImageNode>, Option<&UiSourceRect>),
@@ -328,8 +337,10 @@ pub(crate) fn project_adoption_catalogue_entries_to_authored_rows(
         }
         let sex = selected_gender.map_or(Sex::Female, |gender| gender.0);
         let offer_slot_index = row.index;
-        let Some(offer) = inventory.offer_at_slot(usize::from(offer_slot_index), option_index)
-        else {
+        let classic = archives.as_ref().is_some_and(|archives| archives.is_classic_edition());
+        let Some((option_index, offer)) = inventory.visible_offer_at_slot(
+            usize::from(offer_slot_index), option_index, classic,
+        ) else {
             if *visibility != Visibility::Hidden {
                 *visibility = Visibility::Hidden;
             }
