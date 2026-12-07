@@ -349,12 +349,6 @@ pub(crate) fn project_adoption_catalogue_entries_to_authored_rows(
             }
             continue;
         };
-        if let Some(mut interaction_enabled) = interaction_enabled {
-            interaction_enabled.0 =
-                inventory.offer_is_actionable_for_layout(
-                    usize::from(offer_slot_index), offer.species(), sex, classic,
-                );
-        }
         let is_selected = selected_catalogue_entry.0 == Some(offer.species());
         if let Some(mut selected) = selected {
             selected.0 = is_selected;
@@ -369,8 +363,19 @@ pub(crate) fn project_adoption_catalogue_entries_to_authored_rows(
             .map(|(_, entry)| entry)
         else {
             *visibility = Visibility::Hidden;
+            if let Some(mut interaction_enabled) = interaction_enabled {
+                interaction_enabled.0 = false;
+            }
+            if bound_entry.is_some() {
+                commands.entity(icon_entity).remove::<AdoptionRowEntry>();
+            }
             continue;
         };
+        if let Some(mut interaction_enabled) = interaction_enabled {
+            interaction_enabled.0 = inventory.offer_is_actionable_for_layout(
+                usize::from(offer_slot_index), offer.species(), sex, classic,
+            );
+        }
         if *visibility != Visibility::Inherited {
             *visibility = Visibility::Inherited;
         }
@@ -473,6 +478,8 @@ pub(crate) fn choose_species_from_activated_adoption_list_row(
     list_rows: Query<&UiListRow>,
     adoption_lists: Query<(&UiTablePolicy, &UiDocumentOwner)>,
     selected_genders: Query<&AnimalCatalogueGender>,
+    inventories: Query<&AnimalAdoptionOfferInventory, With<WorldRoot>>,
+    archives: Option<Res<openzt2_game_assets::asset_source::AssetArchives>>,
     parent_entities: Query<&ChildOf>,
     mut adoption_placement_requests: MessageWriter<BeginAnimalAdoptionPlacement>,
 ) {
@@ -496,14 +503,77 @@ pub(crate) fn choose_species_from_activated_adoption_list_row(
         else {
             continue;
         };
+        let sex = selected_genders.get(document_owner.0).map_or(Sex::Female, |gender| gender.0);
+        let Ok(inventory) = inventories.single() else {
+            continue;
+        };
+        let classic = archives.as_ref().is_some_and(|archives| archives.is_classic_edition());
+        if !inventory.offer_is_actionable_for_layout(
+            usize::from(adoption_row.offer_slot_index), adoption_row.species, sex, classic,
+        ) {
+            continue;
+        }
         adoption_placement_requests.write(BeginAnimalAdoptionPlacement {
             species: adoption_row.species,
-            sex: Some(
-                selected_genders
-                    .get(document_owner.0)
-                    .map_or(Sex::Female, |gender| gender.0),
-            ),
+            sex: Some(sex),
             offer_slot_index: Some(adoption_row.offer_slot_index),
         });
+    }
+}
+
+
+#[cfg(test)]
+mod adoption_activation_integrity_tests {
+    use super::*;
+    use openzt2_animals::animal_lifecycle::adoption_offer_inventory_types::{
+        AnimalAdoptionOffer, AnimalAdoptionOfferSlot,
+    };
+
+    #[test]
+    fn stale_adoption_button_cannot_arm_placement_for_expired_or_depleted_offer() {
+        let mut app = App::new();
+        app.add_message::<UiNodeActivated>()
+            .add_message::<BeginAnimalAdoptionPlacement>()
+            .add_systems(Update, choose_species_from_activated_adoption_list_row);
+        let species = AssetId::from_key("synthetic_species");
+        let other = AssetId::from_key("synthetic_other");
+        let root = app.world_mut().spawn(WorldRoot { scenario: species }).id();
+        let owner = app.world_mut().spawn(AnimalCatalogueGender(Sex::Female)).id();
+        let list = app.world_mut().spawn((UiTablePolicy::AdoptionList, UiDocumentOwner(owner))).id();
+        let row = app.world_mut().spawn(UiListRow { list, index: 0 }).id();
+        let button = app.world_mut().spawn((
+            ChildOf(row),
+            AdoptionRowEntry { species, offer_slot_index: 0, offer_option_index: 0 },
+        )).id();
+        for (offered_species, stock, unlock, expected) in [
+            (other, [1, 1], 0.0, 0),
+            (species, [0, 1], 0.0, 0),
+            (species, [1, 1], 2.0, 0),
+            (species, [1, 1], 0.0, 1),
+        ] {
+            app.world_mut().entity_mut(root).insert(
+                AnimalAdoptionOfferInventory::from_restored_adoption_offer_inventory_state(
+                    vec![AnimalAdoptionOfferSlot::from_restored_adoption_offer_slot_state(
+                        [Some(AnimalAdoptionOffer::from_restored_adoption_offer_state(
+                            offered_species, stock, unlock, None, 0.0,
+                        )), None],
+                        [0.0; 2],
+                    )],
+                    [1, 3],
+                ),
+            );
+            app.world_mut().write_message(UiNodeActivated {
+                source: ActionSource::KeyboardMouse, node: button, trigger: UiTrigger::Press,
+            });
+            app.update();
+            let messages = app.world_mut().resource_mut::<Messages<BeginAnimalAdoptionPlacement>>()
+                .drain().collect::<Vec<_>>();
+            assert_eq!(messages.len(), expected);
+            if expected == 1 {
+                assert_eq!(messages[0].species, species);
+                assert_eq!(messages[0].sex, Some(Sex::Female));
+                assert_eq!(messages[0].offer_slot_index, Some(0));
+            }
+        }
     }
 }
