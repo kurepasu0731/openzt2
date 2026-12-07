@@ -99,7 +99,19 @@ pub(super) fn load_english_localization_assets_after_archive_revision(
     if localization_precedence_index.indexed_archive_revision == Some(archive_revision) {
         return;
     }
-    let (_, paths) = archives.resolved_paths();
+    let (_, archive_paths) = archives.resolved_paths();
+    // Original installations may keep language files outside the Z2F overlay.
+    // Loose files rank below every archive, even when their keys overlap.
+    let mut paths = if archives.is_classic_edition() {
+        let archived: std::collections::BTreeSet<_> = archive_paths.iter().cloned().collect();
+        archives.source_paths_under(std::path::Path::new("lang"))
+            .into_iter()
+            .filter(|path| !archived.contains(path))
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    paths.extend(archive_paths.iter().cloned());
     let is_catalogue = |path: &std::path::Path| {
         path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("xml"))
     };
@@ -197,6 +209,10 @@ mod tests {
             ("lang/1041/calendar.xml", r#"<ZT2Strings><LOC_STRING _locID="locale:month_year">yy年MMM</LOC_STRING></ZT2Strings>"#.as_bytes()),
             ("lang/1041/months.xml", r#"<ZT2Strings><LOC_STRING _locID="locale:january">1月</LOC_STRING></ZT2Strings>"#.as_bytes()),
         ])?;
+        let loose = archive.parent().unwrap().join("lang").join("1041");
+        std::fs::create_dir_all(&loose)?;
+        std::fs::write(loose.join("extra.xml"), r#"<ZT2Strings><LOC_STRING _locID="test:loose">動物園</LOC_STRING><LOC_STRING _locID="mainmenu:profile_default">古い</LOC_STRING></ZT2Strings>"#)?;
+
         let (source, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![archive])?;
         let mut app = App::new();
         app.register_asset_source(AssetSourceId::Default, source)
@@ -220,7 +236,8 @@ mod tests {
                 let mut date = String::new();
                 view.write_localized_month_and_year(1, 7, &mut date).unwrap();
                 assert_eq!(date, "07年1月");
-                assert_eq!(index.localization_asset_handles().len(), 4);
+                assert_eq!(view.find_plain_localized_text(AssetId::from_key("test:loose")), Some("動物園"));
+                assert_eq!(index.localization_asset_handles().len(), 5);
                 return Ok(());
             }
             if Instant::now() >= deadline {
