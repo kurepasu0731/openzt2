@@ -25,6 +25,8 @@ pub(in crate::ui_document::source) struct SelectedUiSourceResolutionProfile {
     /// that role without loading it.
     pub(super) role_addressed_nodes: Vec<(UiDocumentRole, String)>,
     pub(super) theme: Option<String>,
+    /// The original adoption row has one offer, not the later pair.
+    pub(in crate::ui_document::source) classic_edition: bool,
     /// Installed expansions, by the index each registers in the archives'
     /// `xpInfo` entries. `xPack` guards keep a node only for these.
     pub(in crate::ui_document::source) available_xpacks: BTreeSet<u32>,
@@ -106,6 +108,7 @@ impl SelectedUiSourceResolutionProfile {
                 (UiDocumentRole::EntityInfo, "crate in game sort button".into()),
             ],
             theme: None,
+            classic_edition: false,
             available_xpacks: BTreeSet::new(),
             available_assets: Vec::new(),
             resolved_dependencies: UiResolvedDependencies::default(),
