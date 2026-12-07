@@ -130,17 +130,19 @@ pub(super) fn guest_arrival_position(
             -policy.default_emitter_m[1],
         )
     };
-    if !policy.stagger || policy.stagger_square_m <= 0.0 {
-        return Some(base);
-    }
-    let width = policy.stagger_square_m;
-    Some(
+    let position = if !policy.stagger || policy.stagger_square_m <= 0.0 {
+        base
+    } else {
+        let width = policy.stagger_square_m;
         base + Vec3::new(
             (random_unit(rng) - 0.5) * width,
             0.0,
             (random_unit(rng) - 0.5) * width,
-        ),
-    )
+        )
+    };
+    // A stagger or a fixed emitter can leave the navigable map even when
+    // the gate displacement itself was clipped.
+    clamp_guest_position_to_navigation_grid(position, grid)
 }
 
 /// Applies an authored guest-manager displacement, in metres along the gate's
@@ -158,15 +160,9 @@ pub(super) fn displaced_from_entrance_gate(
     offset_m: [f32; 2],
     grid: &SpatialGrid,
 ) -> Option<Vec3> {
-    if grid.width == 0 || grid.height == 0 {
-        return None;
-    }
+    let (minimum, maximum) = guest_navigation_bounds(grid)?;
     // Source ground (x, y) is Bevy (x, -z) in the gate's local frame.
     let displacement = gate_rotation * Vec3::new(offset_m[0], 0.0, -offset_m[1]);
-    let inset = grid.cell_size_m * 0.5;
-    let minimum = grid.origin + Vec2::splat(inset);
-    let maximum = grid.origin + Vec2::new(grid.width as f32, grid.height as f32) * grid.cell_size_m
-        - Vec2::splat(inset);
     let start = entrance.xz();
     let delta = displacement.xz();
     // Largest fraction of the displacement that stays inside the inset grid.
@@ -178,7 +174,31 @@ pub(super) fn displaced_from_entrance_gate(
             reach = reach.min((minimum[axis] - start[axis]) / delta[axis]);
         }
     }
-    Some(entrance + displacement * reach.clamp(0.0, 1.0))
+    clamp_guest_position_to_navigation_grid(entrance + displacement * reach.clamp(0.0, 1.0), grid)
+}
+
+fn guest_navigation_bounds(grid: &SpatialGrid) -> Option<(Vec2, Vec2)> {
+    if grid.width == 0 || grid.height == 0
+        || !grid.cell_size_m.is_finite() || grid.cell_size_m <= 0.0
+        || !grid.origin.is_finite()
+    {
+        return None;
+    }
+    let inset = grid.cell_size_m * 0.5;
+    let minimum = grid.origin + Vec2::splat(inset);
+    let maximum = grid.origin + Vec2::new(grid.width as f32, grid.height as f32) * grid.cell_size_m
+        - Vec2::splat(inset);
+    (minimum.is_finite() && maximum.is_finite()
+        && minimum.x <= maximum.x && minimum.y <= maximum.y).then_some((minimum, maximum))
+}
+
+fn clamp_guest_position_to_navigation_grid(position: Vec3, grid: &SpatialGrid) -> Option<Vec3> {
+    let (minimum, maximum) = guest_navigation_bounds(grid)?;
+    if !position.is_finite() {
+        return None;
+    }
+    let ground = position.xz().clamp(minimum, maximum);
+    Some(Vec3::new(ground.x, position.y, ground.y))
 }
 
 pub(super) fn random_unit(rng: &mut DeterministicRng) -> f32 {
@@ -217,5 +237,49 @@ mod delay_tests {
             assert_eq!(guest_generation_delay_offset_ns(0, draw), 0);
             assert_eq!(guest_generation_delay_offset_ns(999, draw), u64::from(draw) % 1000);
         }
+    }
+}
+
+
+#[cfg(test)]
+mod guest_arrival_grid_tests {
+    use super::*;
+
+    #[test]
+    fn positions_after_stagger_or_fixed_emitter_stay_inside_navigation_grid() {
+        let grid = SpatialGrid {
+            origin: Vec2::new(0.0, -50.0),
+            cell_size_m: 2.0,
+            width: 50,
+            height: 25,
+            ..Default::default()
+        };
+        assert_eq!(
+            clamp_guest_position_to_navigation_grid(Vec3::new(-20.0, 3.0, 12.0), &grid),
+            Some(Vec3::new(1.0, 3.0, -1.0)),
+        );
+        assert_eq!(
+            clamp_guest_position_to_navigation_grid(Vec3::new(40.0, 3.0, -12.0), &grid),
+            Some(Vec3::new(40.0, 3.0, -12.0)),
+        );
+        assert_eq!(
+            displaced_from_entrance_gate(Vec3::new(40.0, 3.0, 5.0), Quat::IDENTITY, [0.0, -10.0], &grid),
+            Some(Vec3::new(40.0, 3.0, -1.0)),
+        );
+    }
+
+    #[test]
+    fn invalid_navigation_bounds_and_nonfinite_positions_are_rejected() {
+        let mut grid = SpatialGrid {
+            origin: Vec2::ZERO, cell_size_m: 2.0, width: 1, height: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            clamp_guest_position_to_navigation_grid(Vec3::ZERO, &grid),
+            Some(Vec3::new(1.0, 0.0, 1.0)),
+        );
+        assert!(clamp_guest_position_to_navigation_grid(Vec3::splat(f32::NAN), &grid).is_none());
+        grid.cell_size_m = 0.0;
+        assert!(clamp_guest_position_to_navigation_grid(Vec3::ZERO, &grid).is_none());
     }
 }
