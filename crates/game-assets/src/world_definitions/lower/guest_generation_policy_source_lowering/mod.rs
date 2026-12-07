@@ -113,6 +113,17 @@ pub(super) fn bind_guest_policy(
     if minimum_delay > maximum_delay {
         return Err(BindError::record(record, "guest generation minimum delay exceeds maximum"));
     }
+    let rarity_thresholds: [u16; 2] = if record.value(&["RareThreshold", "UncommonThreshold"]).is_none() {
+        [0, 0]
+    } else {
+        [
+            required_number(record, &["RareThreshold"])?,
+            required_number(record, &["UncommonThreshold"])?,
+        ]
+    };
+    if rarity_thresholds[0] > rarity_thresholds[1] || rarity_thresholds[1] > 100 {
+        return Err(BindError::record(record, "guest rarity thresholds must be ordered within 0..100"));
+    }
     let guest_generation = GuestGenerationPolicy {
         enabled: required_bool(record, &["On"])?,
         use_test_type: required_bool(record, &["UseAITestType"])?,
@@ -137,14 +148,7 @@ pub(super) fn bind_guest_policy(
         )? / 2,
         // The 2004 manager does not divide guests into rarity buckets.
         // Zero thresholds keep the selection in the common bucket.
-        rarity_thresholds: if record.value(&["RareThreshold", "UncommonThreshold"]).is_none() {
-            [0, 0]
-        } else {
-            [
-                required_number(record, &["RareThreshold"])?,
-                required_number(record, &["UncommonThreshold"])?,
-            ]
-        },
+        rarity_thresholds,
         price_adjustments,
         species_adjustment: GuestSpeciesAdjustment {
             species_per_adjustment: required_element_number(&species, &["NumSpeciesPerAdjust"])?,
@@ -237,6 +241,8 @@ mod classic_guest_policy_tests {
         let tables = bind_fixture(r#"RareThreshold="5" UncommonThreshold="25""#, 1, 6).unwrap();
         assert_eq!(tables.document.guest_generation.unwrap().rarity_thresholds, [5, 25]);
         assert!(bind_fixture(r#"RareThreshold="5""#, 1, 6).is_err());
+        assert!(bind_fixture(r#"RareThreshold="25" UncommonThreshold="5""#, 1, 6).is_err());
+        assert!(bind_fixture(r#"RareThreshold="5" UncommonThreshold="101""#, 1, 6).is_err());
     }
 
     #[test]
