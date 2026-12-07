@@ -73,10 +73,13 @@ pub(super) fn generation_delay_ticks(
         rng.next_u32(),
     ));
     let fixed_hz = u64::from(asset.timing().fixed_hz.max(1));
-    delay_ns
-        .saturating_mul(fixed_hz)
-        .saturating_add(999_999_999)
-        / 1_000_000_000
+    delay_ns_to_ticks(delay_ns, fixed_hz)
+}
+
+fn delay_ns_to_ticks(delay_ns: u64, fixed_hz: u64) -> u64 {
+    let ticks = (u128::from(delay_ns) * u128::from(fixed_hz))
+        .div_ceil(1_000_000_000);
+    u64::try_from(ticks).unwrap_or(u64::MAX)
 }
 
 pub(super) fn guest_spawn_probability(
@@ -229,6 +232,15 @@ mod delay_tests {
         assert!(upper > 7_999_999_990 && upper <= span);
         assert_eq!(guest_generation_delay_offset_ns(u64::from(u32::MAX), u32::MAX), u64::from(u32::MAX));
         assert!(guest_generation_delay_offset_ns(u64::MAX, u32::MAX) > u64::MAX / 2);
+    }
+
+    #[test]
+    fn long_delay_conversion_does_not_saturate_before_division() {
+        assert_eq!(delay_ns_to_ticks(1, 20), 1);
+        assert_eq!(delay_ns_to_ticks(1_000_000_000, 20), 20);
+        assert_eq!(delay_ns_to_ticks(1_000_000_001, 20), 21);
+        assert_eq!(delay_ns_to_ticks(u64::MAX, 60), 1_106_804_644_423);
+        assert_eq!(delay_ns_to_ticks(u64::MAX, u64::MAX), u64::MAX);
     }
 
     #[test]
