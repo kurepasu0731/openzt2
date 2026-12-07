@@ -193,7 +193,7 @@ mod classic_guest_policy_tests {
     // Synthetic fixture exercising the old manager's shape, not shipped data.
     fn bind_fixture_into(rarity: &str, min_delay: u32, max_delay: u32, tables: &mut WorldDefinitionLoweringTables) -> Result<(), BindError> {
         let guest_xml = format!(
-            r#"<ZTAIGuestMgr On="true" UseAITestType="false" MaxGuestsBase="12" MaxGuestsPerStar="8" SpawnAtEntrance="true" DisplacementX="0" DisplacementY="-20" DisplacementXLeave="0" DisplacementYLeave="-20" MinDelaySecs="{min_delay}" MaxDelaySecs="{max_delay}" DefaultEmitterX="10" DefaultEmitterY="10" StaggerXY="false" StaggerSquare="2" BaseSpawnProbability="0.1" MinSpawnRate="0.05" NormalAdultAdmission="10" NormalChildAdmission="5" ZooFamePercentRateIncreasePerStar="4" {rarity}>
+            r#"<ZTAIGuestMgr On="true" UseAITestType="false" MaxGuestsBase="30" MaxGuestsPerStar="20" SpawnAtEntrance="true" DisplacementX="0" DisplacementY="-20" DisplacementXLeave="0" DisplacementYLeave="-20" MinDelaySecs="{min_delay}" MaxDelaySecs="{max_delay}" DefaultEmitterX="10" DefaultEmitterY="10" StaggerXY="false" StaggerSquare="2" BaseSpawnProbability="0" MinSpawnRate=".15" NormalAdultAdmission="24.0" NormalChildAdmission="12.0" ZooFamePercentRateIncreasePerStar="4" {rarity}>
                 <ZTSpawnPriceEffects><BFPercentAdjust PercentRangeMin="0" PercentRangeMax="100" PercentDelta="0" PercentAdjust="0"/></ZTSpawnPriceEffects>
                 <ZTSpawnAnimalEffects NumSpeciesPerAdjust="0" PercentAdjustPerNumSpecies="0" MaxPercentAdjust="0"/>
                 <ZTSpawnNeedEffects CriticalCheckInterval="4" MaxCriticalNeedHitsPerMonth="3" MaxEduPointsPerView="2" MaxEntPointsPerView="3"><ZTMonitoredNeeds hunger="" thirst=""/></ZTSpawnNeedEffects>
@@ -222,7 +222,11 @@ mod classic_guest_policy_tests {
         let policy = tables.document.guest_generation.unwrap();
         assert_eq!(policy.rarity_thresholds, [0, 0]);
         assert_eq!(policy.delay_ns, [1_000_000_000, 6_000_000_000]);
-        assert_eq!(policy.maximum_guests_per_half_star, 4);
+        assert_eq!(policy.maximum_guests_base, 30);
+        assert_eq!(policy.maximum_guests_per_half_star, 10);
+        assert_eq!(policy.base_spawn_probability, 0.0);
+        assert_eq!(policy.minimum_spawn_rate, 0.15);
+        assert_eq!(policy.normal_admission_cents, [2400, 1200]);
         assert_eq!(policy.species_adjustment.species_per_adjustment, 0);
         assert!(tables.document.need_adjustment.is_some());
         assert!(tables.document.behavior_selection_policy.is_some());
