@@ -43,17 +43,23 @@ pub(super) fn tokenize_blue_fang_localized_text_format(
                 continue;
             }
         }
+        let mut authored = String::from("%");
+        authored.push(specifier);
         while matches!(
             specifier,
             '0'..='9' | '.' | '+' | '-' | '#' | ' ' | 'l' | 'h'
         ) {
             let Some(next) = characters.next() else {
-                literal.push('%');
-                literal.push(specifier);
+                literal.push_str(&authored);
                 push_literal_if_present(&mut tokens, &mut literal);
                 return Ok(tokens);
             };
             specifier = next;
+            authored.push(specifier);
+        }
+        if !specifier.is_ascii_alphabetic() {
+            literal.push_str(&authored);
+            continue;
         }
         push_literal_if_present(&mut tokens, &mut literal);
         let argument_kind = match specifier {
@@ -88,5 +94,28 @@ fn format_argument_token(
 fn push_literal_if_present(tokens: &mut Vec<LocalizationFormatToken>, literal: &mut String) {
     if !literal.is_empty() {
         tokens.push(LocalizationFormatToken::Literal(std::mem::take(literal)));
+    }
+}
+
+#[cfg(test)]
+mod classic_localized_format_tests {
+    use super::*;
+
+    #[test]
+    fn japanese_text_after_literal_percent_is_not_an_argument() {
+        let tokens = tokenize_blue_fang_localized_text_format("満足度100%です").unwrap();
+        assert!(matches!(tokens.as_slice(), [LocalizationFormatToken::Literal(text)] if text == "満足度100%です"));
+        let tokens = tokenize_blue_fang_localized_text_format("値%12").unwrap();
+        assert!(matches!(tokens.as_slice(), [LocalizationFormatToken::Literal(text)] if text == "値%12"));
+    }
+
+    #[test]
+    fn typed_format_and_named_replacement_remain_supported() {
+        let tokens = tokenize_blue_fang_localized_text_format("%d頭 %animal%").unwrap();
+        assert!(matches!(tokens.as_slice(), [
+            LocalizationFormatToken::Argument { format_argument_index: 0, format_argument_kind: LocalizationFormatArgumentKind::Integer },
+            LocalizationFormatToken::Literal(_),
+            LocalizationFormatToken::Argument { format_argument_index: 1, format_argument_kind: LocalizationFormatArgumentKind::Text }
+        ]));
     }
 }
