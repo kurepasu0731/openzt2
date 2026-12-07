@@ -255,8 +255,10 @@ jobs:
               cargo test --locked --release --target '${{ matrix.rust_target }}' -p openzt2_game_assets --lib $filter
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             }
-            cargo test --locked --release --target '${{ matrix.rust_target }}' -p openzt2_animals --lib classic_offer_visibility_tests
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            foreach ($filter in @('classic_offer_visibility_tests', 'explicitly_named_sex_neutral_young_model_resolves_to_concrete_sex', 'adoption_transaction_tests')) {
+              cargo test --locked --release --target '${{ matrix.rust_target }}' -p openzt2_animals --lib $filter
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
             cargo test --locked --release --target '${{ matrix.rust_target }}' -p openzt2_session --lib classic_single_offer_layout_keeps_the_existing_two_option_snapshot_format
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
