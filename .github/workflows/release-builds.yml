@@ -261,6 +261,8 @@ jobs:
             }
             cargo test --locked --release --target '${{ matrix.rust_target }}' -p openzt2_session --lib classic_single_offer_layout_keeps_the_existing_two_option_snapshot_format
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            cargo test --locked --release --target '${{ matrix.rust_target }}' -p openzt2_information --lib adoption_activation_integrity_tests
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           python tools/release/package.py package --target '${{ matrix.id }}'
           exit $LASTEXITCODE
