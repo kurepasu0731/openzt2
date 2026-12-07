@@ -23,13 +23,11 @@ pub(super) fn lower_blue_fang_localization_entries(
     source_document: &OrderedSourceDocument,
 ) -> io::Result<Vec<LocalizationEntry>> {
     let mut localization_entries = Vec::new();
-    for source_node in source_document.root.element_children() {
-        lower_localization_entries_beneath_source_node(
-            source_document,
-            source_node,
-            &mut localization_entries,
-        )?;
-    }
+    lower_localization_entries_beneath_source_node(
+        source_document,
+        &source_document.root,
+        &mut localization_entries,
+    )?;
     Ok(localization_entries)
 }
 
@@ -263,6 +261,17 @@ mod tests {
     use crate::source_document::{
         blue_fang_source_document_parsing::parse_blue_fang_source_document, path::AssetPath,
     };
+
+    #[test]
+    fn classic_standalone_localization_entry_is_not_lost() {
+        let source = parse_blue_fang_source_document(
+            AssetPath::new("lang/1041/ui.xml"),
+            r#"<LOC_STRING _locID="test:animal">動物</LOC_STRING>"#.as_bytes(),
+        ).unwrap();
+        let entries = lower_blue_fang_localization_entries(&source).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].plain_localized_text, "動物");
+    }
 
     #[test]
     fn localized_font_families_survive_formatting_and_nested_overrides() {
