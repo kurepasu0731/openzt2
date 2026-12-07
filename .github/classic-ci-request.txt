@@ -1,1 +1,1 @@
-Batch 001: compile compatibility changes after Windows build #7, including first-party test targets, then package Windows AMD64.
+Batch 002: validate all changes after build #7 using direct native Windows workflow; compile regression-test targets before packaging.
