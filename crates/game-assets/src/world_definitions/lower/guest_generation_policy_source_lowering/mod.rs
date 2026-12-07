@@ -34,7 +34,7 @@ pub(super) fn bind_guest_policy(
             "non-finite behavior selection policy",
         ));
     }
-    output.document.behavior_selection_policy = Some(BehaviorSelectionPolicy {
+    let behavior_selection_policy = BehaviorSelectionPolicy {
         enabled: element_bool(&ai_policy, &["AI_On"], true)?,
         minimum_score,
         outside_range_need_value,
@@ -46,7 +46,7 @@ pub(super) fn bind_guest_policy(
             &ai_policy,
             &["BadEntityClearIntervalCap"],
         )?,
-    });
+    };
     let need_adjustment_interval: u32 =
         required_element_number(&ai_policy, &["StateThinkerInterval"])?;
     let need_adjustment_delay_steps = need_adjustment_interval
@@ -54,12 +54,10 @@ pub(super) fn bind_guest_policy(
         .filter(|steps| *steps > 0)
         .ok_or_else(|| BindError::record(record, "invalid StateThinkerInterval"))?;
     let need_adjustments_enabled = element_bool(&ai_policy, &["Need_Adjust_On"], true)?;
-    output.document.need_adjustment = Some(
-        openzt2_game_data::world_definitions::need_adjustment::NeedAdjustmentPolicy {
-            enabled: need_adjustments_enabled,
-            delay_steps: need_adjustment_delay_steps,
-        },
-    );
+    let need_adjustment = openzt2_game_data::world_definitions::need_adjustment::NeedAdjustmentPolicy {
+        enabled: need_adjustments_enabled,
+        delay_steps: need_adjustment_delay_steps,
+    };
     let mut price_adjustments = Vec::new();
     for container in record.children_named(&["ZTSpawnPriceEffects"]) {
         for adjustment in container.element_children().filter(|child| {
@@ -115,7 +113,7 @@ pub(super) fn bind_guest_policy(
     if minimum_delay > maximum_delay {
         return Err(BindError::record(record, "guest generation minimum delay exceeds maximum"));
     }
-    output.document.guest_generation = Some(GuestGenerationPolicy {
+    let guest_generation = GuestGenerationPolicy {
         enabled: required_bool(record, &["On"])?,
         use_test_type: required_bool(record, &["UseAITestType"])?,
         maximum_guests_base: required_number(record, &["MaxGuestsBase"])?,
@@ -175,7 +173,10 @@ pub(super) fn bind_guest_policy(
             )?,
             monitored: monitored_signals,
         },
-    });
+    };
+    output.document.behavior_selection_policy = Some(behavior_selection_policy);
+    output.document.need_adjustment = Some(need_adjustment);
+    output.document.guest_generation = Some(guest_generation);
     Ok(())
 }
 
