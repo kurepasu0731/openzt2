@@ -22,7 +22,7 @@ fn normalize_blue_fang_locale_identifier(value: &str) -> Option<String> {
         "1036" => "fr-FR",
         "1038" => "hu-HU",
         "1040" => "it-IT",
-        "1041" => "ja-JP",
+        "1041" | "ja" | "ja-jp" => "ja-JP",
         "1042" => "ko-KR",
         "1043" => "nl-NL",
         "1044" => "nb-NO",
@@ -37,4 +37,18 @@ fn normalize_blue_fang_locale_identifier(value: &str) -> Option<String> {
         _ => return None,
     };
     Some(locale_identifier.to_owned())
+}
+
+#[cfg(test)]
+mod classic_japanese_locale_tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_numeric_and_named_japanese_locale_directories() {
+        for path in ["lang/1041/ui.xml", "Lang/JA/ui.xml", "lang/ja-JP/ui.xml"] {
+            assert_eq!(locale_identifier_from_blue_fang_source_path(path).as_deref(), Some("ja-JP"));
+        }
+        assert_eq!(locale_identifier_from_blue_fang_source_path("lang/1033/ui.xml").as_deref(), Some("en-US"));
+        assert_eq!(locale_identifier_from_blue_fang_source_path("ui/1041/ui.xml"), None);
+    }
 }
