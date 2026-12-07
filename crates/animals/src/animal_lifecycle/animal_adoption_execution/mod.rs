@@ -48,6 +48,7 @@ pub(super) fn request_animal_adoption_payment_or_unpaid_spawn(
     worlds: Query<Entity, With<WorldRoot>>,
     adoption_policy: Query<&AnimalAdoptionAvailabilityPolicy, With<WorldRoot>>,
     adoption_offer_inventories: Query<&AnimalAdoptionOfferInventory, With<WorldRoot>>,
+    pending_adoptions: Query<&PendingAdoption>,
     placement_sites: PlacementSiteQueries,
     mut transaction_requests: MessageWriter<TransactionRequest>,
     mut spawn_requests: MessageWriter<SpawnAnimalRequest>,
@@ -58,6 +59,9 @@ pub(super) fn request_animal_adoption_payment_or_unpaid_spawn(
     let Some(species_index) = species_index.get(&species_assets) else {
         return;
     };
+    // Commands are deferred: requests accepted in this batch are not yet
+    // visible to the pending-adoption query. Count both sets before charging.
+    let mut reserved_this_batch = Vec::new();
     for adoption_request in adoption_requests.read() {
         let Some(species) = species_index.find(adoption_request.species) else {
             continue;
@@ -86,19 +90,28 @@ pub(super) fn request_animal_adoption_payment_or_unpaid_spawn(
             commands.entity(operation_entity).despawn();
             continue;
         };
-        if let Some(offer_slot_index) = adoption_request.offer_slot_index.map(usize::from) {
-            let offer_is_actionable = adoption_offer_inventories
-                .get(world_membership.root)
-                .ok()
-                .is_some_and(|inventory| {
-                    inventory.offer_is_actionable_for_layout(
-                        offer_slot_index,
-                        adoption_request.species,
-                        resolved_components.sex,
-                        archives.as_ref().is_some_and(|archives| archives.is_classic_edition()),
-                    )
-                });
-            if !offer_is_actionable {
+        let reservation = adoption_request.offer_slot_index.map(|slot| {
+            (world, slot, adoption_request.species, resolved_components.sex)
+        });
+        if let Some(key @ (_, slot, species_id, sex)) = reservation {
+            let classic = archives.as_ref().is_some_and(|archives| archives.is_classic_edition());
+            let remaining = adoption_offer_inventories.get(world).ok().and_then(|inventory| {
+                (0..if classic { 1 } else { 2 }).find_map(|presentation_index| {
+                    let (_, offer) = inventory.visible_offer_at_slot(
+                        usize::from(slot), presentation_index, classic,
+                    )?;
+                    (offer.species() == species_id && offer.unlock_remaining_seconds() <= 0.0)
+                        .then(|| usize::from(offer.remaining_for_sex(sex)))
+                })
+            }).unwrap_or(0);
+            let already_pending = pending_adoptions.iter().filter(|pending| {
+                pending.world == world
+                    && pending.offer_slot_index == Some(slot)
+                    && pending.species == species_id
+                    && pending.sex == sex
+            }).count();
+            let newly_pending = reserved_this_batch.iter().filter(|reserved| **reserved == key).count();
+            if remaining <= already_pending.saturating_add(newly_pending) {
                 commands.entity(operation_entity).despawn();
                 continue;
             }
@@ -136,6 +149,9 @@ pub(super) fn request_animal_adoption_payment_or_unpaid_spawn(
                 .0
                 .saturating_mul(i64::from(policy.multiplier_permille))
                 / 1000;
+        }
+        if let Some(key) = reservation {
+            reserved_this_batch.push(key);
         }
         commands.entity(operation_entity).insert(PendingAdoption {
             species: adoption_request.species,
