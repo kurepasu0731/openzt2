@@ -17,7 +17,7 @@ use openzt2_world_state::simulation_time::deterministic_random_stream::RngDomain
 use openzt2_world_state::simulation_time::deterministic_random_stream::ZooSeed;
 use openzt2_world_state::world_spawn::persistent_id_types::PersistentId;
 use openzt2_world_state::world_spawn::selected_world_identity::SelectedWorldIdentity;
-use openzt2_world_state::world_spawn::world_membership_types::WorldRoot;
+use openzt2_world_state::world_spawn::world_membership_types::{WorldMember, WorldRoot};
 
 use super::{
     adoption_offer_inventory_types::{
@@ -148,9 +148,7 @@ pub(super) fn advance_and_repopulate_animal_adoption_offer_inventory(
         if declined {
             for slot in &mut inventory.slots {
                 for option_index in 0..slot.offers.len() {
-                    slot.repopulate_after_seconds[option_index] = slot.offers[option_index]
-                        .take()
-                        .map_or(0.0, |offer| offer.dismiss_cooldown_seconds);
+                    decline_offer_in_slot(slot, option_index);
                 }
             }
         }
@@ -225,15 +223,26 @@ fn current_authored_animal_adoption_offer_slot_count(
         )
 }
 
+fn decline_offer_in_slot(slot: &mut AnimalAdoptionOfferSlot, option_index: usize) {
+    if let Some(offer) = slot.offers[option_index].take() {
+        slot.repopulate_after_seconds[option_index] = offer.dismiss_cooldown_seconds;
+    }
+    // An already vacant option is still waiting for its authored cooldown.
+}
+
 pub(super) fn consume_completed_animal_adoption_offer_counts(
     mut adopted_animals: MessageReader<AnimalAdopted>,
+    animal_memberships: Query<&WorldMember>,
     mut inventories: Query<&mut AnimalAdoptionOfferInventory, With<WorldRoot>>,
 ) {
     for adopted in adopted_animals.read() {
         let Some(slot_index) = adopted.offer_slot_index.map(usize::from) else {
             continue;
         };
-        for mut inventory in &mut inventories {
+        let Ok(member) = animal_memberships.get(adopted.animal) else {
+            continue;
+        };
+        if let Ok(mut inventory) = inventories.get_mut(member.root) {
             let Some(slot) = inventory.slots.get_mut(slot_index) else {
                 continue;
             };
@@ -397,4 +406,59 @@ fn sample_inclusive_u16_range(random: &mut DeterministicRng, range: [u16; 2]) ->
 
 fn sample_inclusive_f32_range(random: &mut DeterministicRng, range: [f32; 2]) -> f32 {
     range[0] + (range[1] - range[0]).max(0.0) * random.unit_f32()
+}
+
+
+#[cfg(test)]
+mod adoption_inventory_integrity_tests {
+    use super::*;
+    use openzt2_zoo_state::economy::money_types::Money;
+
+    fn slot(species: AssetId) -> AnimalAdoptionOfferSlot {
+        AnimalAdoptionOfferSlot::from_restored_adoption_offer_slot_state(
+            [Some(AnimalAdoptionOffer::from_restored_adoption_offer_state(
+                species, [2, 1], 0.0, None, 4.0,
+            )), None],
+            [0.0, 3.0],
+        )
+    }
+
+    #[test]
+    fn repeated_decline_does_not_erase_waiting_cooldowns() {
+        let mut slot = slot(AssetId::from_key("synthetic_species"));
+        decline_offer_in_slot(&mut slot, 0);
+        decline_offer_in_slot(&mut slot, 1);
+        assert_eq!(slot.offers(), [None, None]);
+        assert_eq!(slot.repopulate_after_seconds(), [4.0, 3.0]);
+        decline_offer_in_slot(&mut slot, 0);
+        assert_eq!(slot.repopulate_after_seconds(), [4.0, 3.0]);
+    }
+
+    #[test]
+    fn completed_purchase_only_consumes_inventory_in_animals_own_world() {
+        let mut app = App::new();
+        app.add_message::<AnimalAdopted>()
+            .add_systems(Update, consume_completed_animal_adoption_offer_counts);
+        let species = AssetId::from_key("synthetic_species");
+        let mut roots = Vec::new();
+        for _ in 0..2 {
+            roots.push(app.world_mut().spawn((
+                WorldRoot { scenario: species },
+                AnimalAdoptionOfferInventory::from_restored_adoption_offer_inventory_state(
+                    vec![slot(species)], [1, 3],
+                ),
+            )).id());
+        }
+        let animal = app.world_mut().spawn(WorldMember { root: roots[0] }).id();
+        let operation = app.world_mut().spawn_empty().id();
+        app.world_mut().write_message(AnimalAdopted {
+            operation, animal, cost: Money(100), species,
+            sex: Sex::Female, offer_slot_index: Some(0),
+        });
+        app.update();
+        for (root, expected) in [(roots[0], [1, 1]), (roots[1], [2, 1])] {
+            let inventory = app.world().get::<AnimalAdoptionOfferInventory>(root).unwrap();
+            assert_eq!(inventory.offer_at_slot(0, 0).unwrap().remaining_by_sex(), expected);
+        }
+    }
 }
