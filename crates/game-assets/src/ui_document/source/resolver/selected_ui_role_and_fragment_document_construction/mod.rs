@@ -238,9 +238,8 @@ fn construct_native_adoption_slot_fragment_document(
     reusable_row_template_names: &BTreeSet<String>,
     resolved_dependencies: &UiResolvedDependencies,
 ) -> Result<Option<AuthoredUiDocument>, UiSourceDocumentGap> {
-    let (Some(adoption_button), Some(blank_slot), Some(adopt_icon), Some(purchase_icon_region)) = (
+    let (Some(adoption_button), Some(adopt_icon), Some(purchase_icon_region)) = (
         source_documents.get("ui/layout/adoptbutton.xml"),
-        source_documents.get("ui/layout/blankslot.xml"),
         all_named_templates.get("adopt"),
         all_named_templates
             .get("purchaseicon")
@@ -263,9 +262,13 @@ fn construct_native_adoption_slot_fragment_document(
         icon.region = Some(region);
         source_document.root.children.push(icon);
     }
-    let mut locked_slot = blank_slot.root.clone();
-    locked_slot.name = Some("Locked Adoption Slot".to_owned());
-    source_document.root.children.push(locked_slot);
+    // The classic edition does not have the later locked-slot overlay.
+    // Preserve its available adoption controls instead of losing the row.
+    if let Some(blank_slot) = source_documents.get("ui/layout/blankslot.xml") {
+        let mut locked_slot = blank_slot.root.clone();
+        locked_slot.name = Some("Locked Adoption Slot".to_owned());
+        source_document.root.children.push(locked_slot);
+    }
     let mut selected_templates = select_transitively_referenced_ui_source_templates(
         &source_document.root,
         all_named_templates,
