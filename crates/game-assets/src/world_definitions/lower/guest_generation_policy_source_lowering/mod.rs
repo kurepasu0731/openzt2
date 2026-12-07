@@ -191,7 +191,7 @@ mod classic_guest_policy_tests {
     };
 
     // Synthetic fixture exercising the old manager's shape, not shipped data.
-    fn bind_fixture(rarity: &str, min_delay: u32, max_delay: u32) -> Result<WorldDefinitionLoweringTables, BindError> {
+    fn bind_fixture_into(rarity: &str, min_delay: u32, max_delay: u32, tables: &mut WorldDefinitionLoweringTables) -> Result<(), BindError> {
         let guest_xml = format!(
             r#"<ZTAIGuestMgr On="true" UseAITestType="false" MaxGuestsBase="12" MaxGuestsPerStar="8" SpawnAtEntrance="true" DisplacementX="0" DisplacementY="-20" DisplacementXLeave="0" DisplacementYLeave="-20" MinDelaySecs="{min_delay}" MaxDelaySecs="{max_delay}" DefaultEmitterX="10" DefaultEmitterY="10" StaggerXY="false" StaggerSquare="2" BaseSpawnProbability="0.1" MinSpawnRate="0.05" NormalAdultAdmission="10" NormalChildAdmission="5" ZooFamePercentRateIncreasePerStar="4" {rarity}>
                 <ZTSpawnPriceEffects><BFPercentAdjust PercentRangeMin="0" PercentRangeMax="100" PercentDelta="0" PercentAdjust="0"/></ZTSpawnPriceEffects>
@@ -207,8 +207,12 @@ mod classic_guest_policy_tests {
         let documents = [guest, ai];
         let index = SourceIndex::build(&documents).unwrap();
         let record = index.document_root("ai/guestmgr.xml").unwrap();
+        bind_guest_policy(&record, tables)
+    }
+
+    fn bind_fixture(rarity: &str, min_delay: u32, max_delay: u32) -> Result<WorldDefinitionLoweringTables, BindError> {
         let mut tables = WorldDefinitionLoweringTables::default();
-        bind_guest_policy(&record, &mut tables)?;
+        bind_fixture_into(rarity, min_delay, max_delay, &mut tables)?;
         Ok(tables)
     }
 
@@ -229,6 +233,17 @@ mod classic_guest_policy_tests {
         let tables = bind_fixture(r#"RareThreshold="5" UncommonThreshold="25""#, 1, 6).unwrap();
         assert_eq!(tables.document.guest_generation.unwrap().rarity_thresholds, [5, 25]);
         assert!(bind_fixture(r#"RareThreshold="5""#, 1, 6).is_err());
+    }
+
+    #[test]
+    fn incomplete_guest_manager_leaves_all_policies_unpublished() {
+        let mut tables = WorldDefinitionLoweringTables::default();
+        assert!(bind_fixture_into(r#"RareThreshold="5""#, 1, 6, &mut tables).is_err());
+        assert!(tables.document.guest_generation.is_none());
+        assert!(tables.document.behavior_selection_policy.is_none());
+        assert!(tables.document.need_adjustment.is_none());
+        bind_fixture_into("", 1, 6, &mut tables).unwrap();
+        assert!(tables.document.guest_generation.is_some());
     }
 
     #[test]
