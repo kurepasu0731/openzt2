@@ -263,6 +263,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             cargo test --locked --release --target '${{ matrix.rust_target }}' -p openzt2_information --lib adoption_activation_integrity_tests
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            foreach ($filter in @('guest_arrival_grid_tests', 'delay_tests', 'entrance_displacement_follows_the_gate_and_stops_inside_the_map')) {
+              cargo test --locked --release --target '${{ matrix.rust_target }}' -p openzt2_visitors --lib $filter
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
           }
           python tools/release/package.py package --target '${{ matrix.id }}'
           exit $LASTEXITCODE
