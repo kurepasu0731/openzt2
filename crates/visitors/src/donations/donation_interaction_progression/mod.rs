@@ -21,11 +21,20 @@ use super::{
 pub(super) fn begin_donation_interactions_after_guests_reach_acceptors(
     mut commands: Commands,
     mut arrivals: MessageReader<Arrived>,
+    mut navigation_failures: MessageReader<NavigationFailed>,
     guests: Query<&DonationCandidate, With<Guest>>,
     acceptors: Query<(), With<DonationAcceptor>>,
     opportunities: Query<&DonationOpportunity>,
 ) {
+    // A contradictory arrival cannot start payment before Cleanup handles the failure.
+    let failed: bevy::platform::collections::HashSet<_> = navigation_failures
+        .read()
+        .map(|failure| (failure.entity, failure.request_id))
+        .collect();
     for arrival in arrivals.read() {
+        if failed.contains(&(arrival.entity, arrival.request_id)) {
+            continue;
+        }
         let Ok(candidate) = guests.get(arrival.entity) else {
             continue;
         };

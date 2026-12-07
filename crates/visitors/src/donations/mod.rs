@@ -118,6 +118,7 @@ impl Plugin for GuestDonationDecisionAndPaymentPlugin {
 #[cfg(any(test, feature = "testing"))]
 pub fn add_donation_payment_test_systems(app: &mut App) {
     app.add_message::<openzt2_zoo_state::locomotion::locomotion_types::Arrived>()
+        .add_message::<openzt2_zoo_state::locomotion::locomotion_types::NavigationFailed>()
         .add_message::<DonationRequest>()
         .add_message::<DonationCompleted>()
         .add_message::<DonationRejected>()
