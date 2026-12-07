@@ -53,3 +53,27 @@ pub fn is_misspelled_children_wrapper(node: &OrderedSourceDocumentNode) -> bool 
     });
     structural_match && widget_count != 0
 }
+
+
+/// The original black rhinoceros sound document ships a malformed minimum
+/// distance. Restrict the repair to the observed file, field and spelling.
+pub fn corrected_audio_numeric_value(path: &str, field: &str, value: &str) -> Option<&'static str> {
+    (path.eq_ignore_ascii_case("entities/sound/rhinocerosblack.xml")
+        && field == "mindist"
+        && value == "2ssss")
+        .then_some("2")
+}
+
+#[cfg(test)]
+mod classic_audio_tests {
+    use super::*;
+
+    #[test]
+    fn correct_only_the_observed_rhinoceros_distance_typo() {
+        let path = "entities/sound/rhinocerosblack.xml";
+        assert_eq!(corrected_audio_numeric_value(path, "mindist", "2ssss"), Some("2"));
+        assert_eq!(corrected_audio_numeric_value(path, "mindist", "3ssss"), None);
+        assert_eq!(corrected_audio_numeric_value(path, "maxdist", "2ssss"), None);
+        assert_eq!(corrected_audio_numeric_value("entities/sound/other.xml", "mindist", "2ssss"), None);
+    }
+}
