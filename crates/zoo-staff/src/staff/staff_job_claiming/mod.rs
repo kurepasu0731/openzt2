@@ -108,6 +108,9 @@ pub(crate) fn claim_highest_ranked_compatible_jobs_for_available_staff(
             continue;
         };
         let target_position = target_transform.translation();
+        if !target_position.is_finite() {
+            continue;
+        }
         let Some(target_cell) = spatial_grid.cell_of(target_position.xz()) else {
             continue;
         };
@@ -219,6 +222,11 @@ pub(crate) fn claim_highest_ranked_compatible_jobs_for_available_staff(
                 continue;
             }
 
+            let distance_squared = staff_transform.translation().distance_squared(target_position);
+            if !distance_squared.is_finite() {
+                continue;
+            }
+
             match nearest_distance {
                 Some(current) if distance == current => {}
                 Some(_) => {
@@ -229,9 +237,7 @@ pub(crate) fn claim_highest_ranked_compatible_jobs_for_available_staff(
             }
             nearest_staff.push((
                 staff_entity,
-                staff_transform
-                    .translation()
-                    .distance_squared(target_position),
+                distance_squared,
                 behavior_task.definition.priority.unwrap_or_default(),
             ));
         }
