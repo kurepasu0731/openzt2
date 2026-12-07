@@ -55,7 +55,7 @@ fn lower_localization_entry(
     source_node: &OrderedSourceDocumentNode,
 ) -> io::Result<LocalizationEntry> {
     let authored_localization_key = source_node
-        .attribute("_locID")
+        .attribute_named_any(&["_locID"])
         .map(str::trim)
         .filter(|key| !key.is_empty())
         .map(str::to_owned)
@@ -271,6 +271,17 @@ mod tests {
         let entries = lower_blue_fang_localization_entries(&source).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].plain_localized_text, "動物");
+    }
+
+    #[test]
+    fn classic_inline_localized_spacing_survives_lowering() {
+        let source = parse_blue_fang_source_document(
+            AssetPath::new("lang/1041/ui.xml"),
+            r#"<ZT2Strings><LOC_STRING _locid="test:spacing"><b>アフリカ</b> <i>ゾウ</i></LOC_STRING></ZT2Strings>"#.as_bytes(),
+        ).unwrap();
+        let entries = lower_blue_fang_localization_entries(&source).unwrap();
+        assert_eq!(entries[0].plain_localized_text, "アフリカ ゾウ");
+        assert_eq!(entries[0].localized_rich_content_nodes.iter().map(|node| node.localized_text.as_str()).collect::<String>(), "アフリカ ゾウ");
     }
 
     #[test]
