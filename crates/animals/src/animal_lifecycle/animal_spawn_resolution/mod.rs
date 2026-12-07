@@ -99,7 +99,15 @@ pub(super) fn resolve_species_and_variant_to_animal_spawn_components(
             return None;
         }
         let variant_sex = variant.sex;
-        let sex = requested_sex.unwrap_or(variant_sex);
+        // A sex-neutral model can represent either concrete animal sex.
+        // Explicitly named SpawnChild variants may omit a sex request.
+        // Keep concrete variant selection deterministic without an extra draw.
+        let sex = requested_sex.unwrap_or_else(|| match variant_sex {
+            Sex::Any => {
+                if rng.range_u32(2) == Some(0) { Sex::Female } else { Sex::Male }
+            }
+            concrete => concrete,
+        });
         if sex == Sex::Any
             || (variant_sex != Sex::Any && variant_sex != sex)
             || variant.life_stage != stage
