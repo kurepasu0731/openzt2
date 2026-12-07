@@ -100,6 +100,9 @@ pub(super) fn load_english_localization_assets_after_archive_revision(
         return;
     }
     let (_, paths) = archives.resolved_paths();
+    let is_catalogue = |path: &std::path::Path| {
+        path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("xml"))
+    };
     // Keep the original English catalogue as fallback. A Japanese classic
     // installation has only an English MOTD, not the complete English UI.
     let japanese_classic = archives.is_classic_edition()
@@ -109,10 +112,11 @@ pub(super) fn load_english_localization_assets_after_archive_revision(
                 && path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("ui.xml"))
         });
     let english = paths.iter().filter(|path| {
-        source_path_contains_english_localization(&path.to_string_lossy())
+        is_catalogue(path) && source_path_contains_english_localization(&path.to_string_lossy())
     });
     let japanese = paths.iter().filter(|path| {
         japanese_classic
+            && is_catalogue(path)
             && locale_identifier_from_blue_fang_source_path(&path.to_string_lossy()).as_deref()
                 == Some("ja-JP")
     });
@@ -189,6 +193,7 @@ mod tests {
         let archive = directory.archive("entities.z2f", &[
             ("lang/1033/ui.xml", br#"<ZT2Strings><LOC_STRING _locID="mainmenu:profile_default">Default</LOC_STRING><LOC_STRING _locID="test:fallback">Fallback</LOC_STRING></ZT2Strings>"#),
             ("lang/1041/ui.xml", r#"<ZT2Strings><LOC_STRING _locID="mainmenu:profile_default">プレイヤー</LOC_STRING></ZT2Strings>"#.as_bytes()),
+            ("lang/1041/readme.txt", b"Not a localization catalogue"),
         ])?;
         let (source, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![archive])?;
         let mut app = App::new();
