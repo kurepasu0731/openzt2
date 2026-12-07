@@ -274,6 +274,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn classic_single_offer_layout_keeps_the_existing_two_option_snapshot_format() {
+        let make_offer = |key| AnimalAdoptionOffer::from_restored_adoption_offer_state(
+            AssetId::from_key(key), [2, 1], 0.0, None, 0.0,
+        );
+        let primary = make_offer("synthetic_primary");
+        let secondary = make_offer("synthetic_secondary");
+        for offers in [[Some(primary), Some(secondary)], [Some(primary), None], [None, Some(secondary)]] {
+            let inventory = AnimalAdoptionOfferInventory::from_restored_adoption_offer_inventory_state(
+                vec![AnimalAdoptionOfferSlot::from_restored_adoption_offer_slot_state(offers, [0.0; 2])],
+                [1, 3],
+            );
+            let mut bytes = Vec::new();
+            append_encoded_animal_adoption_offer_inventory_snapshot_section(&mut bytes, Some(&inventory));
+            assert_eq!(bytes.len(), ANIMAL_ADOPTION_OFFER_INVENTORY_RANDOM_STATE_BYTE_COUNT
+                + ANIMAL_ADOPTION_OFFER_SLOT_SNAPSHOT_BYTE_COUNT);
+            let restored = decode_and_validate_animal_adoption_offer_inventory_snapshot_section(
+                &bytes, 1, WorldSessionMode::Challenge,
+            ).unwrap().unwrap();
+            assert_eq!(restored, inventory);
+            let expected_visible = if offers[0].is_some() { primary } else { secondary };
+            assert_eq!(restored.visible_offer_at_slot(0, 0, true).map(|(_, offer)| *offer), Some(expected_visible));
+            let mut encoded_again = Vec::new();
+            append_encoded_animal_adoption_offer_inventory_snapshot_section(&mut encoded_again, Some(&restored));
+            assert_eq!(bytes, encoded_again);
+        }
+    }
+
+    #[test]
     fn version_twelve_offer_bytes_preserve_stock_timers_and_random_state() {
         // Independently specified little-endian payload: one populated option,
         // one vacant option waiting 2.5 seconds, and the existing RNG header.
