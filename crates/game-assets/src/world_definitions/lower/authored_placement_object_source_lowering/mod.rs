@@ -221,7 +221,8 @@ pub(super) fn bind_authored_placement_object(
         return Ok(());
     }
     let authored_cardinal =
-        authored_footprint_dimensions(record.descendant_named("ZTPlacementData"), "cfootprint")?;
+        authored_footprint_dimensions(record.descendant_named("ZTPlacementData"), "cfootprint")
+            .map_err(|error| BindError::record(record, error.message))?;
     let automatic_footprint = authored_cardinal.is_none()
         && authored_type_family_component_attribute(record, "ZTPlacementData", "autoFootprint")
             .is_some_and(|value| {
