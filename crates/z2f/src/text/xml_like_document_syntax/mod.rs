@@ -227,8 +227,12 @@ fn collect_prefixes(text: &str) -> BTreeSet<String> {
             .map_or(text.len(), |relative| cursor + relative);
         collect_name_prefix(&text[cursor..end], &mut prefixes);
         if !closing {
-            let tag_end = find_tag_end(text, cursor.saturating_sub(1)).unwrap_or(text.len());
-            let mut attributes = &text[end..tag_end.saturating_sub(1)];
+            let Some(tag_end) = find_tag_end(text, cursor.saturating_sub(1)) else {
+                break;
+            };
+            let Some(mut attributes) = text.get(end..tag_end.saturating_sub(1)) else {
+                break;
+            };
             while let Some((name, _, remainder)) = take_attribute(attributes) {
                 if !name.starts_with("xmlns:") {
                     collect_name_prefix(name, &mut prefixes);
@@ -411,4 +415,17 @@ fn skip_through(text: &str, start: usize, marker: &str) -> usize {
     text[start..]
         .find(marker)
         .map_or(text.len(), |offset| start + offset + marker.len())
+}
+
+#[cfg(test)]
+mod classic_truncated_xml_tests {
+    use super::*;
+
+    #[test]
+    fn truncated_tags_are_rejected_without_unwinding() {
+        for source in ["<", "<root", "<root attr=\"unfinished", "<root><nested"] {
+            let repaired = repair_observed_blue_fang_xml_like_document_syntax(Path::new("lang/1041/ui.xml"), source);
+            assert!(roxmltree::Document::parse(&repaired).is_err());
+        }
+    }
 }
