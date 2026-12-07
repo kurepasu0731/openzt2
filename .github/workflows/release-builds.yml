@@ -1,5 +1,15 @@
 name: Native builds
 on:
+  workflow_call:
+    inputs:
+      target:
+        description: Release target to build
+        required: true
+        type: string
+      classic_check:
+        description: Compile first-party tests before packaging
+        default: false
+        type: boolean
   workflow_dispatch:
     inputs:
       target:
@@ -245,6 +255,10 @@ jobs:
           foreach ($name in @('CARGO_TARGET_DIR', 'MOJOSHADER_DIR', 'PKG_CONFIG_PATH', 'LIBRARY_PATH', 'LD_LIBRARY_PATH')) {
             if (-not $changes.ContainsKey($name)) { throw "Missing release environment variable: $name" }
             [Environment]::SetEnvironmentVariable($name, $changes[$name], 'Process')
+          }
+          if ('${{ inputs.classic_check }}' -eq 'true' -and $env:GITHUB_REF -eq 'refs/heads/classic-base-game-support' -and '${{ matrix.id }}' -eq 'windows-amd64') {
+            cargo check --locked --release --target '${{ matrix.rust_target }}' --tests -p openzt2_game_assets -p openzt2_visitors -p openzt2_animals -p openzt2_zoo_staff
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           python tools/release/package.py package --target '${{ matrix.id }}'
           exit $LASTEXITCODE
