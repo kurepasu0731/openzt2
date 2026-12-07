@@ -125,12 +125,17 @@ pub(super) fn refresh_world_definition_asset_set_after_archive_revision(
                 warn!(%error, "could not read game context binder directories");
                 BTreeSet::new()
             });
-    let mut paths = archives
-        .resolved_paths()
-        .1
+    let (_, winning_paths) = archives.resolved_paths();
+    let classic_name_source = archives.is_classic_edition()
+        .then(|| selected_classic_person_name_source(&winning_paths))
+        .flatten();
+    let mut paths = winning_paths
         .iter()
         .cloned()
-        .filter(|path| world_definition_source_path(path, &binder_directories))
+        .filter(|path| {
+            world_definition_source_path(path, &binder_directories)
+                || classic_name_source.as_ref() == Some(path)
+        })
         .filter(|path| {
             // Classic ZTAIMgr contains General settings consumed as a
             // dependency of guestmgr.xml, but no independent show manager.
@@ -550,4 +555,35 @@ pub(super) fn index_world_definition_document_records_and_singletons(
     singleton!(StaffWaterCleaning, staff_water_cleaning);
     singleton!(StaffManager, staff_manager);
     singleton!(AnimalAdoptionOffers, animal_adoption_offer_configuration);
+}
+
+/// Select the same preferred locale as the classic UI, falling back to the
+/// original English pool if the corresponding Japanese resource is absent.
+fn selected_classic_person_name_source(paths: &[PathBuf]) -> Option<PathBuf> {
+    let find = |wanted: &str| {
+        paths.iter().find(|path| {
+            path.to_string_lossy().replace('\\', "/").eq_ignore_ascii_case(wanted)
+        }).cloned()
+    };
+    if find("lang/1041/ui.xml").is_some() {
+        if let Some(japanese) = find("lang/1041/peoplenames.xml") {
+            return Some(japanese);
+        }
+    }
+    find("lang/1033/peoplenames.xml")
+}
+
+#[cfg(test)]
+mod classic_person_name_source_tests {
+    use super::*;
+
+    #[test]
+    fn classic_names_follow_selected_ui_locale() {
+        let english = PathBuf::from("lang/1033/peoplenames.xml");
+        let japanese = PathBuf::from("lang/1041/peoplenames.xml");
+        let japanese_ui = PathBuf::from("lang/1041/ui.xml");
+        assert_eq!(selected_classic_person_name_source(&[english.clone(), japanese.clone(), japanese_ui.clone()]), Some(japanese));
+        assert_eq!(selected_classic_person_name_source(&[english.clone(), japanese_ui]), Some(english.clone()));
+        assert_eq!(selected_classic_person_name_source(&[english.clone()]), Some(english));
+    }
 }
