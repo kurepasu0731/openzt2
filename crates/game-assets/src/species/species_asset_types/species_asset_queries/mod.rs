@@ -47,8 +47,21 @@ impl<'a> SpeciesView<'a> {
     }
 
     pub fn species(self) -> impl Iterator<Item = &'a Species> {
-        self.documents()
-            .flat_map(|asset| asset.document.species.iter())
+        // Match find()'s precedence while preserving the existing reverse
+        // document order. A patched species must not become two adoption
+        // candidates merely because multiple documents contributed its ID.
+        let mut seen = std::collections::BTreeSet::new();
+        self.handles
+            .iter()
+            .rev()
+            .filter_map(move |handle| self.assets.get(handle).map(|asset| (handle, asset)))
+            .flat_map(|(handle, asset)| {
+                asset.document.species.iter().map(move |species| (handle, species))
+            })
+            .filter_map(move |(handle, species)| {
+                (self.by_species.get(&species.id) == Some(handle) && seen.insert(species.id))
+                    .then_some(species)
+            })
     }
 
     fn variant(self, declaration: &VariantHandle) -> Option<&'a SpeciesVariant> {
@@ -120,5 +133,83 @@ impl<'a> SpeciesView<'a> {
                     .replace('\\', "/")
                     .eq_ignore_ascii_case(&model_path)
             })
+    }
+}
+
+
+#[cfg(test)]
+mod species_precedence_tests {
+    use super::*;
+    use openzt2_game_data::species::{
+        AnimalAdoptionOfferDefinition, ConservationStatus, SpeciesDocument, SpeciesFlags,
+    };
+
+    fn species(key: &str, price_marker: u16) -> Species {
+        let id = AssetId::from_key(key);
+        Species {
+            placement_surface_policy: Default::default(),
+            donation: None,
+            id,
+            authored_species_name: key.to_owned(),
+            authored_product_name: String::new(),
+            name_key: id,
+            taxonomy_key: id,
+            world_definition: id,
+            needs: Vec::new(),
+            habitat_space: None,
+            adult_mass_kg: [1.0; 2],
+            stage_start_days: [0.0, 0.0, 10.0, 100.0],
+            lifespan_days: [100.0; 2],
+            gestation_days: 5.0,
+            litter: [1, 2],
+            move_speed_mps: 1.0,
+            swim_speed_mps: 0.0,
+            appetite_per_day: 0.0,
+            waste_definition: id,
+            waste_interval_days: 1.0,
+            waste_units: 1,
+            keeper_food_definition: None,
+            keeper_drink_definition: None,
+            conservation: ConservationStatus::Endangered,
+            flags: SpeciesFlags::ADOPTABLE,
+            adoption_offer: AnimalAdoptionOfferDefinition {
+                rarity_fame_percent: price_marker,
+                unlock_seconds_range: [0.0; 2],
+                remove_after_seconds: 0.0,
+                dismiss_cooldown_seconds: 0.0,
+            },
+        }
+    }
+
+    #[test]
+    fn catalogue_iteration_uses_the_same_winner_as_lookup() {
+        let mut assets = Assets::<SpeciesAsset>::default();
+        let base = SpeciesDocument {
+            species: vec![species("shared", 10), species("base_only", 20)],
+            ..Default::default()
+        };
+        let patch = SpeciesDocument {
+            species: vec![species("shared", 30), species("patch_only", 40)],
+            ..Default::default()
+        };
+        let base_handle = assets.add(SpeciesAsset::from_test_document(base.clone()));
+        let patch_handle = assets.add(SpeciesAsset::from_test_document(patch.clone()));
+        let handles = vec![base_handle.clone(), patch_handle.clone()];
+        let by_species = base.species.iter().map(|s| (s.id, base_handle.clone()))
+            .chain(patch.species.iter().map(|s| (s.id, patch_handle.clone())))
+            .collect();
+        let index = SpeciesAssets {
+            loaded_handles: handles,
+            by_species,
+            ..Default::default()
+        };
+        let view = index.get(&assets).expect("loaded species");
+        let rows = view.species().map(|s| (s.id, s.adoption_offer.rarity_fame_percent)).collect::<Vec<_>>();
+        assert_eq!(rows, vec![
+            (AssetId::from_key("shared"), 30),
+            (AssetId::from_key("patch_only"), 40),
+            (AssetId::from_key("base_only"), 20),
+        ]);
+        assert_eq!(view.find(AssetId::from_key("shared")).unwrap().adoption_offer.rarity_fame_percent, 30);
     }
 }
