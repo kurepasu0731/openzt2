@@ -14,6 +14,7 @@ use openzt2_game_data::AssetId;
 use openzt2_game_assets::world_definitions::world_definition_document_asset_and_demand_loaded_dependency_paths::WorldDefinitionAsset;
 use openzt2_game_assets::world_definitions::world_definition_asset_set_state_and_borrowing_queries::WorldDefinitions;
 use openzt2_zoo_state::animal_lifecycle::types::SpeciesHandle;
+use openzt2_zoo_state::animal_health::types::Dead;
 use openzt2_zoo_state::economy::facility_economy_types::Wallet;
 use openzt2_zoo_state::economy::guest_admission_types::AdmissionPrice;
 use openzt2_zoo_state::economy::guest_admission_types::ZooAdmissionsOpen;
@@ -132,7 +133,7 @@ pub(crate) struct GuestArrivalParams<'w, 's> {
     >,
     grid: Res<'w, SpatialGrid>,
     guests: Query<'w, 's, &'static WorldMember, With<Guest>>,
-    animals: Query<'w, 's, (&'static SpeciesHandle, &'static WorldMember), Without<openzt2_zoo_state::animal_health::types::Dead>>,
+    animals: Query<'w, 's, (&'static SpeciesHandle, &'static WorldMember), Without<Dead>>,
     seen_species: Local<'s, ArrayVec<AssetId, 512>>,
     commands: Commands<'w, 's>,
     navigate: MessageWriter<'w, NavigateTo>,
@@ -231,13 +232,7 @@ pub(crate) fn spawn_arriving_guests(params: GuestArrivalParams) {
         state.next_tick = clock.tick.saturating_add(interval.max(1));
     }
     let population = guests.iter().filter(|guest| guest.root == root).count() as u32;
-    seen_species.clear();
-    for (animal, membership) in &animals {
-        if membership.root == root && !seen_species.contains(&animal.species) && !seen_species.is_full() {
-            seen_species.push(animal.species);
-        }
-    }
-    seen_species.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    collect_arrival_species(root, &animals, &mut seen_species);
     let cap = policy.maximum_guests_base.saturating_add(
         policy
             .maximum_guests_per_half_star
@@ -250,7 +245,7 @@ pub(crate) fn spawn_arriving_guests(params: GuestArrivalParams) {
             admission.0 .0,
             seen_species.len() as u32,
         );
-        random_unit(&mut state.rng) < probability
+        arrival_roll_succeeds(probability, random_unit(&mut state.rng))
     } {
         1
     } else {
@@ -467,6 +462,27 @@ pub(crate) fn initialize_spawned_guests(
 }
 
 
+/// Count each living species once, and never include animals from another zoo.
+fn collect_arrival_species<'a>(
+    root: Entity,
+    animals: impl IntoIterator<Item = (&'a SpeciesHandle, &'a WorldMember)>,
+    seen: &mut ArrayVec<AssetId, 512>,
+) {
+    seen.clear();
+    for (animal, membership) in animals {
+        if membership.root == root && !seen.contains(&animal.species) && !seen.is_full() {
+            seen.push(animal.species);
+        }
+    }
+    seen.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+}
+
+/// The existing f32 random draw can round to exactly 1.0. A guaranteed
+/// arrival must still succeed, without changing the deterministic RNG stream.
+fn arrival_roll_succeeds(probability: f32, roll: f32) -> bool {
+    probability >= 1.0 || roll < probability
+}
+
 /// Classic starting zoos may provide a half-star rating without an exact
 /// percentage. Use the known lower bound for arrival decisions only; do not
 /// write an invented historical maximum or replace the progression policy.
@@ -489,5 +505,48 @@ mod classic_fame_tests {
         fame.current_percent = Some(17.25);
         assert_eq!(guest_arrival_fame_percent(&fame, true), Some(17.25));
         assert_eq!(guest_arrival_fame_percent(&fame, false), Some(17.25));
+    }
+}
+
+#[cfg(test)]
+mod guest_arrival_eligibility_tests {
+    use super::*;
+    use openzt2_zoo_state::animal_health::types::DeathCause;
+
+    #[test]
+    fn arrival_species_are_unique_living_and_in_the_active_world() {
+        let mut world = World::new();
+        let root = world.spawn_empty().id();
+        let other = world.spawn_empty().id();
+        let first = AssetId([1; 16]);
+        let second = AssetId([2; 16]);
+        let dead_only = AssetId([3; 16]);
+        let other_only = AssetId([4; 16]);
+        for species in [second, first, second] {
+            world.spawn((SpeciesHandle { species }, WorldMember { root }));
+        }
+        world.spawn((
+            SpeciesHandle { species: dead_only },
+            WorldMember { root },
+            Dead { cause: DeathCause::Authored(dead_only), since_tick: 0 },
+        ));
+        world.spawn((SpeciesHandle { species: other_only }, WorldMember { root: other }));
+        let mut query = world.query_filtered::<(&SpeciesHandle, &WorldMember), Without<Dead>>();
+        let mut seen = ArrayVec::new();
+        collect_arrival_species(root, query.iter(&world), &mut seen);
+        assert_eq!(seen.as_slice(), &[first, second]);
+        collect_arrival_species(other, query.iter(&world), &mut seen);
+        assert_eq!(seen.as_slice(), &[other_only]);
+        let empty = world.spawn_empty().id();
+        collect_arrival_species(empty, query.iter(&world), &mut seen);
+        assert!(seen.is_empty());
+    }
+
+    #[test]
+    fn guaranteed_arrivals_succeed_even_at_the_rounded_random_endpoint() {
+        assert!(arrival_roll_succeeds(1.0, 1.0));
+        assert!(!arrival_roll_succeeds(0.0, 0.0));
+        assert!(arrival_roll_succeeds(0.5, 0.25));
+        assert!(!arrival_roll_succeeds(0.5, 0.5));
     }
 }
