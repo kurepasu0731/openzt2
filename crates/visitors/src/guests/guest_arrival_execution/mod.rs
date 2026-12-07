@@ -132,7 +132,7 @@ pub(crate) struct GuestArrivalParams<'w, 's> {
     >,
     grid: Res<'w, SpatialGrid>,
     guests: Query<'w, 's, &'static WorldMember, With<Guest>>,
-    animals: Query<'w, 's, &'static SpeciesHandle>,
+    animals: Query<'w, 's, (&'static SpeciesHandle, &'static WorldMember), Without<openzt2_zoo_state::animal_health::types::Dead>>,
     seen_species: Local<'s, ArrayVec<AssetId, 512>>,
     commands: Commands<'w, 's>,
     navigate: MessageWriter<'w, NavigateTo>,
@@ -232,8 +232,8 @@ pub(crate) fn spawn_arriving_guests(params: GuestArrivalParams) {
     }
     let population = guests.iter().filter(|guest| guest.root == root).count() as u32;
     seen_species.clear();
-    for animal in &animals {
-        if !seen_species.contains(&animal.species) && !seen_species.is_full() {
+    for (animal, membership) in &animals {
+        if membership.root == root && !seen_species.contains(&animal.species) && !seen_species.is_full() {
             seen_species.push(animal.species);
         }
     }
@@ -260,7 +260,7 @@ pub(crate) fn spawn_arriving_guests(params: GuestArrivalParams) {
     // guests to view, whatever asked for the arrival, so an empty tutorial zoo
     // earns no admissions. Its check also asks for a viewing intersection with
     // the animal's habitat, which this simulation does not model yet.
-    let count = if animals.is_empty() {
+    let count = if seen_species.is_empty() {
         0
     } else {
         forced_count.saturating_add(scheduled_count)
