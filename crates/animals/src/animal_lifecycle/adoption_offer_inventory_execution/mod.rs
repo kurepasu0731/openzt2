@@ -29,6 +29,7 @@ use super::{
 pub(super) fn initialize_animal_adoption_offer_inventory_from_loaded_authored_content(
     mut commands: Commands,
     zoo_seed: Option<Res<ZooSeed>>,
+    archives: Option<Res<openzt2_game_assets::asset_source::AssetArchives>>,
     fame: Res<Fame>,
     species_assets: Res<Assets<SpeciesAsset>>,
     species_index: Res<SpeciesAssets>,
@@ -84,6 +85,7 @@ pub(super) fn initialize_animal_adoption_offer_inventory_from_loaded_authored_co
             &mut random,
             true,
             None,
+            archives.as_ref().is_some_and(|archives| archives.is_classic_edition()),
         );
         inventory.random_state_and_stream = random.to_raw();
         commands.entity(world_root).insert(inventory);
@@ -92,6 +94,7 @@ pub(super) fn initialize_animal_adoption_offer_inventory_from_loaded_authored_co
 
 pub(super) fn advance_and_repopulate_animal_adoption_offer_inventory(
     fixed_time: Res<Time<Fixed>>,
+    archives: Option<Res<openzt2_game_assets::asset_source::AssetArchives>>,
     fame: Res<Fame>,
     species_assets: Res<Assets<SpeciesAsset>>,
     species_index: Res<SpeciesAssets>,
@@ -187,6 +190,7 @@ pub(super) fn advance_and_repopulate_animal_adoption_offer_inventory(
             &mut random,
             false,
             species_with_native_adoption_profile_pairs.as_deref(),
+            archives.as_ref().is_some_and(|archives| archives.is_classic_edition()),
         );
         inventory.random_state_and_stream = random.to_raw();
     }
@@ -268,6 +272,7 @@ fn populate_vacant_animal_adoption_offer_slots(
     random: &mut DeterministicRng,
     first_population: bool,
     species_with_native_adoption_profile_pairs: Option<&[AssetId]>,
+    single_offer_layout: bool,
 ) {
     let mut candidates = species_view
         .species()
@@ -291,7 +296,13 @@ fn populate_vacant_animal_adoption_offer_slots(
         })
         .collect::<Vec<_>>();
     for slot_index in 0..inventory.slots.len() {
-        for option_index in 0..inventory.slots[slot_index].offers.len() {
+        // A restored secondary offer remains available after its primary
+        // finishes. Never replace that visible fallback with a new primary.
+        if single_offer_layout && inventory.slots[slot_index].offers.iter().any(Option::is_some) {
+            continue;
+        }
+        let option_count = if single_offer_layout { 1 } else { inventory.slots[slot_index].offers.len() };
+        for option_index in 0..option_count {
             if inventory.slots[slot_index].offers[option_index].is_some()
                 || inventory.slots[slot_index].repopulate_after_seconds[option_index] > 0.0
                 || candidates.is_empty()
