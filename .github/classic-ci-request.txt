@@ -1,1 +1,1 @@
-Batch 002: validate all changes after build #7 using direct native Windows workflow; compile regression-test targets before packaging.
+Batch 004: verify classic adoption layout, inventory, snapshot compatibility, sex-neutral births, and limited-stock transactions after successful batch 003.
