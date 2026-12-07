@@ -30,9 +30,11 @@ pub(super) fn lower_selected_ui_source_documents_to_canonical_result_documents(
     source_documents: &[OrderedSourceDocument],
     resolved_dependencies: UiResolvedDependencies,
     primary_source_path: &str,
+    classic_edition: bool,
 ) -> Result<Vec<UiDocument>, UiSourceDocumentGap> {
     let mut resolution_profile =
         SelectedUiSourceResolutionProfile::for_primary_source_path(primary_source_path);
+    resolution_profile.classic_edition = classic_edition;
     resolution_profile.available_assets = resolved_dependencies.images.values().cloned().collect();
     resolution_profile.available_xpacks = source_documents
         .iter()
