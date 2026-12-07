@@ -92,9 +92,12 @@ fn copy_blue_fang_source_document_children(
                         copy_blue_fang_source_document_node(source_document_child),
                     )))
                 } else if source_document_child.is_text() {
+                    let inside_localized_string = source_document_child.ancestors().any(|ancestor| {
+                        ancestor.is_element() && ancestor.tag_name().name().eq_ignore_ascii_case("LOC_STRING")
+                    });
                     source_document_child
                         .text()
-                        .and_then(normalize_blue_fang_source_document_text_child)
+                        .and_then(|text| normalize_blue_fang_source_document_text_child(text, inside_localized_string))
                 } else if source_document_child.is_comment() {
                     Some(OrderedSourceDocumentChild::Comment)
                 } else if source_document_child.is_pi() {
@@ -109,8 +112,14 @@ fn copy_blue_fang_source_document_children(
 
 fn normalize_blue_fang_source_document_text_child(
     source_document_text: &str,
+    inside_localized_string: bool,
 ) -> Option<OrderedSourceDocumentChild> {
-    if source_document_text.trim().is_empty() {
+    // A space between two inline rich-text elements is meaningful. Keep
+    // ordinary XML indentation and line-break-only text discarded.
+    if source_document_text.trim().is_empty()
+        && !(inside_localized_string && !source_document_text.is_empty()
+            && !source_document_text.contains(['\r', '\n', '\t']))
+    {
         return None;
     }
 
