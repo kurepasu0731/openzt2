@@ -360,3 +360,29 @@ fn a_locomotion_switch_keeps_its_default_row_and_skips_carrying_rows() {
     assert_eq!(switch.default, Some(AssetId::from_key("wait_land")));
     assert_eq!(switch.ground, Some(AssetId::from_key("wait_land")));
 }
+
+
+#[test]
+fn task_numbers_share_the_authored_blue_fang_numeric_grammar() {
+    let source = parse_blue_fang_source_document(
+        AssetPath::new("ai/tasks/test.tsk"),
+        br#"<BFAITaskTemplateList><BFAITaskTemplate Name="Feed" Priority="2.5f" TaskDelayMin="1,5" TaskDelayMax="6F"><BFBehExecTask/></BFAITaskTemplate></BFAITaskTemplateList>"#,
+    ).unwrap();
+    let BehaviorDocument::Tasks(tasks) = lower_behavior_source_document(&source).unwrap() else {
+        panic!("tasks expected");
+    };
+    assert_eq!(tasks[0].priority, Some(2.5));
+    assert_eq!(tasks[0].task_delay_seconds, Some([1.5, 6.0]));
+}
+
+#[test]
+fn authored_behavior_scalars_accept_known_spellings_but_reject_invalid_values() {
+    use super::action::source_value_reading::convert_authored_scalar_to_q16;
+    assert_eq!(convert_authored_scalar_to_q16(" 1,5 ").unwrap(), 98_304);
+    assert_eq!(convert_authored_scalar_to_q16("2.5F").unwrap(), 163_840);
+    assert_eq!(convert_authored_scalar_to_q16("true").unwrap(), 65_536);
+    assert_eq!(convert_authored_scalar_to_q16("false").unwrap(), 0);
+    for invalid in ["NaN", "inf", "2ssss", "1,2,3", "100000000"] {
+        assert!(convert_authored_scalar_to_q16(invalid).is_err(), "{invalid}");
+    }
+}
