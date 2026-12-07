@@ -1,0 +1,1 @@
+Batch 001: compile compatibility changes after Windows build #7, including first-party test targets, then package Windows AMD64.
