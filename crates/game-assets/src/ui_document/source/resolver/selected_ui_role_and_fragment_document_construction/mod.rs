@@ -238,13 +238,20 @@ fn construct_native_adoption_slot_fragment_document(
     reusable_row_template_names: &BTreeSet<String>,
     resolved_dependencies: &UiResolvedDependencies,
 ) -> Result<Option<AuthoredUiDocument>, UiSourceDocumentGap> {
-    let (Some(adoption_button), Some(adopt_icon), Some(purchase_icon_region)) = (
+    let (Some(adoption_button), Some(adopt_icon)) = (
         source_documents.get("ui/layout/adoptbutton.xml"),
         all_named_templates.get("adopt"),
-        all_named_templates
-            .get("purchaseicon")
-            .and_then(|template| template.region.as_ref()),
     ) else {
+        return Ok(None);
+    };
+    let blank_slot = source_documents.get("ui/layout/blankslot.xml");
+    // The original adoption template defines its own icon geometry. Use it
+    // when the later locked-slot layout and purchase-icon template are absent.
+    let Some(purchase_icon_region) = all_named_templates
+        .get("purchaseicon")
+        .and_then(|template| template.region.as_ref())
+        .or_else(|| blank_slot.is_none().then(|| adopt_icon.region.as_ref()).flatten())
+    else {
         return Ok(None);
     };
     let mut source_document = adoption_button.clone();
@@ -264,7 +271,7 @@ fn construct_native_adoption_slot_fragment_document(
     }
     // The classic edition does not have the later locked-slot overlay.
     // Preserve its available adoption controls instead of losing the row.
-    if let Some(blank_slot) = source_documents.get("ui/layout/blankslot.xml") {
+    if let Some(blank_slot) = blank_slot {
         let mut locked_slot = blank_slot.root.clone();
         locked_slot.name = Some("Locked Adoption Slot".to_owned());
         source_document.root.children.push(locked_slot);
@@ -379,4 +386,38 @@ fn construct_path_addressed_fragment_document(
 
 fn normalize_authored_ui_source_path(authored_path: &str) -> String {
     authored_path.replace('\\', "/").to_ascii_lowercase()
+}
+
+
+#[cfg(test)]
+mod classic_adoption_tests {
+    use super::*;
+    use crate::source_document::blue_fang_source_document_parsing::parse_blue_fang_source_document;
+
+    #[test]
+    fn adoption_fragment_uses_authored_icon_region_without_later_templates() {
+        let parse = |path: &str, bytes: &[u8]| {
+            SourceUiDocument::parse(
+                &parse_blue_fang_source_document(AssetPath::new(path), bytes)
+                    .expect("synthetic UI document parses"),
+            )
+        };
+        let row_path = "ui/layout/adoptbutton.xml";
+        let row = parse(row_path, br#"<UIToggleSet><UIRegion w="60" h="100"/></UIToggleSet>"#);
+        let icon = parse("ui/template/adopt.xml", br#"<UIButton templateName="adopt"><UIRegion w="56" h="48"/></UIButton>"#);
+        let sources = BTreeMap::from([(row_path.to_owned(), row)]);
+        let templates = BTreeMap::from([("adopt".to_owned(), icon.root)]);
+        let fragment = construct_native_adoption_slot_fragment_document(
+            &sources, &templates, &BTreeSet::new(), &UiResolvedDependencies::default(),
+        ).expect("valid adoption fragment").expect("adoption row exists");
+        assert!(fragment.source.root.children.iter().any(|node| {
+            node.name.as_deref() == Some("Primary Adoption Offer") && node.region.is_some()
+        }));
+        assert!(fragment.source.root.children.iter().any(|node| {
+            node.name.as_deref() == Some("Secondary Adoption Offer") && node.region.is_some()
+        }));
+        assert!(!fragment.source.root.children.iter().any(|node| {
+            node.name.as_deref() == Some("Locked Adoption Slot")
+        }));
+    }
 }
