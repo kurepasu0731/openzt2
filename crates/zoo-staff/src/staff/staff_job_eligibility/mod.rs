@@ -80,6 +80,7 @@ pub(super) fn select_highest_priority_authored_staff_behavior_task_with_candidat
     candidate_facts: StaffCandidateEligibilityFacts,
 ) -> Option<CompatibleStaffBehaviorTask<'a>> {
     candidates
+        .filter(|candidate| candidate.definition.priority.unwrap_or_default().is_finite())
         .filter(|candidate| staff_role_accepts_behavior_task(role, candidate.definition))
         .filter(|candidate| {
             staff_behavior_task_satisfies_authored_request_token(
