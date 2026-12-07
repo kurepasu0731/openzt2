@@ -110,6 +110,11 @@ pub(super) fn bind_guest_policy(
         };
         monitored_signals = monitored_signals.with_additional_signals(signal);
     }
+    let minimum_delay = seconds_ns(required_number(record, &["MinDelaySecs"])?, record)?;
+    let maximum_delay = seconds_ns(required_number(record, &["MaxDelaySecs"])?, record)?;
+    if minimum_delay > maximum_delay {
+        return Err(BindError::record(record, "guest generation minimum delay exceeds maximum"));
+    }
     output.document.guest_generation = Some(GuestGenerationPolicy {
         enabled: required_bool(record, &["On"])?,
         use_test_type: required_bool(record, &["UseAITestType"])?,
@@ -118,10 +123,7 @@ pub(super) fn bind_guest_policy(
         spawn_at_entrance: required_bool(record, &["SpawnAtEntrance"])?,
         arrival_offset_m: array_required(record, &["DisplacementX", "DisplacementY"])?,
         departure_offset_m: array_required(record, &["DisplacementXLeave", "DisplacementYLeave"])?,
-        delay_ns: [
-            seconds_ns(required_number(record, &["MinDelaySecs"])?, record)?,
-            seconds_ns(required_number(record, &["MaxDelaySecs"])?, record)?,
-        ],
+        delay_ns: [minimum_delay, maximum_delay],
         default_emitter_m: array_required(record, &["DefaultEmitterX", "DefaultEmitterY"])?,
         stagger: required_bool(record, &["StaggerXY"])?,
         stagger_square_m: required_number(record, &["StaggerSquare"])?,
@@ -175,4 +177,64 @@ pub(super) fn bind_guest_policy(
         },
     });
     Ok(())
+}
+
+
+#[cfg(test)]
+mod classic_guest_policy_tests {
+    use super::*;
+    use crate::source_document::{
+        blue_fang_source_document_parsing::parse_blue_fang_source_document,
+        path::AssetPath,
+        resolved_source_record_index::SourceIndex,
+    };
+
+    // Synthetic fixture exercising the old manager's shape, not shipped data.
+    fn bind_fixture(rarity: &str, min_delay: u32, max_delay: u32) -> Result<WorldDefinitionLoweringTables, BindError> {
+        let guest_xml = format!(
+            r#"<ZTAIGuestMgr On="true" UseAITestType="false" MaxGuestsBase="12" MaxGuestsPerStar="8" SpawnAtEntrance="true" DisplacementX="0" DisplacementY="-20" DisplacementXLeave="0" DisplacementYLeave="-20" MinDelaySecs="{min_delay}" MaxDelaySecs="{max_delay}" DefaultEmitterX="10" DefaultEmitterY="10" StaggerXY="false" StaggerSquare="2" BaseSpawnProbability="0.1" MinSpawnRate="0.05" NormalAdultAdmission="10" NormalChildAdmission="5" ZooFamePercentRateIncreasePerStar="4" {rarity}>
+                <ZTSpawnPriceEffects><BFPercentAdjust PercentRangeMin="0" PercentRangeMax="100" PercentDelta="0" PercentAdjust="0"/></ZTSpawnPriceEffects>
+                <ZTSpawnAnimalEffects NumSpeciesPerAdjust="0" PercentAdjustPerNumSpecies="0" MaxPercentAdjust="0"/>
+                <ZTSpawnNeedEffects CriticalCheckInterval="4" MaxCriticalNeedHitsPerMonth="3" MaxEduPointsPerView="2" MaxEntPointsPerView="3"><ZTMonitoredNeeds hunger="" thirst=""/></ZTSpawnNeedEffects>
+            </ZTAIGuestMgr>"#
+        );
+        let guest = parse_blue_fang_source_document(AssetPath::new("ai/guestmgr.xml"), guest_xml.as_bytes()).unwrap();
+        let ai = parse_blue_fang_source_document(
+            AssetPath::new("ai/ztai.xml"),
+            br#"<ZTAIMgr><General AI_On="1" LowScore="0" OutsideRangeNeedValue="0" BadEntityClearInterval="10" BadEntityClearIntervalCap="100" StateThinkerInterval="12" Need_Adjust_On="1"/></ZTAIMgr>"#,
+        ).unwrap();
+        let documents = [guest, ai];
+        let index = SourceIndex::build(&documents).unwrap();
+        let record = index.document_root("ai/guestmgr.xml").unwrap();
+        let mut tables = WorldDefinitionLoweringTables::default();
+        bind_guest_policy(&record, &mut tables)?;
+        Ok(tables)
+    }
+
+    #[test]
+    fn classic_guest_manager_without_rarity_uses_common_bucket() {
+        let tables = bind_fixture("", 1, 6).unwrap();
+        let policy = tables.document.guest_generation.unwrap();
+        assert_eq!(policy.rarity_thresholds, [0, 0]);
+        assert_eq!(policy.delay_ns, [1_000_000_000, 6_000_000_000]);
+        assert_eq!(policy.maximum_guests_per_half_star, 4);
+        assert_eq!(policy.species_adjustment.species_per_adjustment, 0);
+        assert!(tables.document.need_adjustment.is_some());
+        assert!(tables.document.behavior_selection_policy.is_some());
+    }
+
+    #[test]
+    fn explicit_rarity_is_preserved_and_incomplete_rarity_is_rejected() {
+        let tables = bind_fixture(r#"RareThreshold="5" UncommonThreshold="25""#, 1, 6).unwrap();
+        assert_eq!(tables.document.guest_generation.unwrap().rarity_thresholds, [5, 25]);
+        assert!(bind_fixture(r#"RareThreshold="5""#, 1, 6).is_err());
+    }
+
+    #[test]
+    fn reversed_guest_delay_range_is_rejected_instead_of_silently_clamped() {
+        let Err(error) = bind_fixture("", 6, 1) else {
+            panic!("reversed delay range must not be accepted");
+        };
+        assert!(error.message.contains("minimum delay exceeds maximum"));
+    }
 }
