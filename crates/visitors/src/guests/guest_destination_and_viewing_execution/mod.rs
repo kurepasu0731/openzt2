@@ -94,6 +94,7 @@ pub(crate) fn choose_guest_destination(
             &GuestFavouriteAnimal,
             &mut GuestRng,
             &GuestPhase,
+            &WorldMember,
         ),
         (
             With<Guest>,
@@ -110,10 +111,11 @@ pub(crate) fn choose_guest_destination(
         &GlobalTransform,
         &Inspectable,
         Option<&ServiceFacility>,
+        &WorldMember,
     )>,
     transport_stations: Query<&TransportStation>,
-    viewing_areas: Query<(Entity, &GlobalTransform, &Inspectable), With<ViewingOpportunity>>,
-    animals: Query<(&GlobalTransform, &Visibility, &SpeciesHandle), With<Animal>>,
+    viewing_areas: Query<(Entity, &GlobalTransform, &Inspectable, &WorldMember, &Visibility), With<ViewingOpportunity>>,
+    animals: Query<(&GlobalTransform, &Visibility, &SpeciesHandle, &WorldMember), With<Animal>>,
     mut commands: Commands,
     mut navigation_request_sequence: ResMut<NavigationRequestSequence>,
     mut navigate: MessageWriter<NavigateTo>,
@@ -136,6 +138,7 @@ pub(crate) fn choose_guest_destination(
         favourite,
         mut rng,
         phase,
+        world,
     ) in &mut guests
     {
         // Admission and departure own navigation until the guest is visiting.
@@ -151,6 +154,9 @@ pub(crate) fn choose_guest_destination(
             continue;
         };
         let origin = guest_transform.translation();
+        if !origin.is_finite() {
+            continue;
+        }
         let Some(origin_cell) = grid.cell_of(origin.xz()) else {
             continue;
         };
@@ -187,6 +193,7 @@ pub(crate) fn choose_guest_destination(
                 if let Some((choice, viewing_weight)) = choose_viewing_opportunity(
                     asset,
                     guest,
+                    world.root,
                     origin,
                     &grid,
                     &spatial_query,
@@ -227,12 +234,13 @@ pub(crate) fn choose_guest_destination(
                         if *candidate == guest {
                             continue;
                         }
-                        let Ok((entity, transform, inspectable, facility)) =
+                        let Ok((entity, transform, inspectable, facility, member)) =
                             inspectables.get(*candidate)
                         else {
                             continue;
                         };
-                        if !supports_purpose(asset, inspectable.definition, purpose)
+                        if !destination_candidate_in_world(world.root, member, transform.translation())
+                            || !supports_purpose(asset, inspectable.definition, purpose)
                             || facility.is_some_and(|facility| {
                                 facility.capacity == 0 || facility.occupied >= facility.capacity
                             })
@@ -265,6 +273,9 @@ pub(crate) fn choose_guest_destination(
                         } else {
                             transform.translation()
                         };
+                        if !destination.is_finite() {
+                            continue;
+                        }
                         let candidate_weight = u64::from(base as u16)
                             * u64::from(pressure.saturating_sub(threshold).saturating_add(1));
                         total_weight = total_weight.saturating_add(candidate_weight);
@@ -298,6 +309,28 @@ pub(crate) fn choose_guest_destination(
     }
 }
 
+/// Spatial grid entries may outlive a world transition. Never choose a
+/// destination from a different zoo or an invalid transform.
+fn destination_candidate_in_world(root: Entity, member: &WorldMember, position: Vec3) -> bool {
+    member.root == root && position.is_finite()
+}
+
+#[cfg(test)]
+mod guest_destination_world_tests {
+    use super::*;
+
+    #[test]
+    fn only_finite_candidates_in_the_guest_world_are_eligible() {
+        let mut world = World::new();
+        let active = world.spawn_empty().id();
+        let other = world.spawn_empty().id();
+        assert!(destination_candidate_in_world(active, &WorldMember { root: active }, Vec3::ZERO));
+        assert!(!destination_candidate_in_world(active, &WorldMember { root: other }, Vec3::ZERO));
+        assert!(!destination_candidate_in_world(active, &WorldMember { root: active }, Vec3::splat(f32::NAN)));
+        assert!(!destination_candidate_in_world(active, &WorldMember { root: active }, Vec3::new(0.0, f32::INFINITY, 0.0)));
+    }
+}
+
 #[derive(Clone, Copy)]
 struct ViewingChoice {
     area: Entity,
@@ -309,6 +342,7 @@ struct ViewingChoice {
 fn choose_viewing_opportunity(
     asset: WorldDefinitionsView<'_>,
     guest: Entity,
+    root: Entity,
     guest_position: Vec3,
     grid: &SpatialGrid,
     spatial_query: &SpatialQuery,
@@ -316,8 +350,8 @@ fn choose_viewing_opportunity(
     terrain_index: &TerrainIndex,
     terrain_assets: &Assets<TerrainAsset>,
     terrain_chunks: &Query<(&TerrainChunk, Option<&EditedTerrainSamples>)>,
-    viewing_areas: &Query<(Entity, &GlobalTransform, &Inspectable), With<ViewingOpportunity>>,
-    animals: &Query<(&GlobalTransform, &Visibility, &SpeciesHandle), With<Animal>>,
+    viewing_areas: &Query<(Entity, &GlobalTransform, &Inspectable, &WorldMember, &Visibility), With<ViewingOpportunity>>,
+    animals: &Query<(&GlobalTransform, &Visibility, &SpeciesHandle, &WorldMember), With<Animal>>,
     favourite: Option<AssetId>,
     preferred_animal_view_factor_q16: u32,
     rng: &mut DeterministicRng,
@@ -342,9 +376,14 @@ fn choose_viewing_opportunity(
             }
             let area_cell = row as u32 * grid.width + column as u32;
             for area_entity in grid.range(area_cell) {
-                let Ok((area, transform, inspectable)) = viewing_areas.get(*area_entity) else {
+                let Ok((area, transform, inspectable, member, visibility)) = viewing_areas.get(*area_entity) else {
                     continue;
                 };
+                if *visibility == Visibility::Hidden
+                    || !destination_candidate_in_world(root, member, transform.translation())
+                {
+                    continue;
+                }
                 let Some(definition) = asset.find_viewing_opportunity(inspectable.definition)
                 else {
                     continue;
@@ -357,7 +396,8 @@ fn choose_viewing_opportunity(
                         slot.local_position_m[2],
                     );
                     let stand = transform.transform_point(local);
-                    if stand.xz().distance_squared(guest_position.xz())
+                    if !stand.is_finite()
+                        || stand.xz().distance_squared(guest_position.xz())
                         > maximum_range * maximum_range
                         || !valid_viewing_ground(
                             stand.xz(),
@@ -390,15 +430,17 @@ fn choose_viewing_opportunity(
                                 continue;
                             }
                             for subject in grid.range(cy as u32 * grid.width + cx as u32) {
-                                let Ok((subject_transform, visibility, species)) =
+                                let Ok((subject_transform, visibility, species, member)) =
                                     animals.get(*subject)
                                 else {
                                     continue;
                                 };
-                                if *visibility == Visibility::Hidden {
+                                let target = subject_transform.translation();
+                                if *visibility == Visibility::Hidden
+                                    || !destination_candidate_in_world(root, member, target)
+                                {
                                     continue;
                                 }
-                                let target = subject_transform.translation();
                                 if target.xz().distance_squared(stand.xz())
                                     > animal_range * animal_range
                                     || !view_is_clear(
