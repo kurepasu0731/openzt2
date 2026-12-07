@@ -351,7 +351,9 @@ pub(crate) fn project_adoption_catalogue_entries_to_authored_rows(
         };
         if let Some(mut interaction_enabled) = interaction_enabled {
             interaction_enabled.0 =
-                inventory.offer_is_actionable(usize::from(offer_slot_index), offer.species(), sex);
+                inventory.offer_is_actionable_for_layout(
+                    usize::from(offer_slot_index), offer.species(), sex, classic,
+                );
         }
         let is_selected = selected_catalogue_entry.0 == Some(offer.species());
         if let Some(mut selected) = selected {
