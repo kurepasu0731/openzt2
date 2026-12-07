@@ -199,12 +199,15 @@ pub(crate) fn spawn_arriving_guests(params: GuestArrivalParams) {
         });
         return;
     };
-    let Some(favourite_policy) = definitions.guest_favourite_animal_trend() else {
+    let favourite_policy = definitions.guest_favourite_animal_trend();
+    if favourite_policy.is_none()
+        && !super::guest_favourite_animal_trend_execution::classic_favourite_policy_is_absent(archives.as_deref())
+    {
         failed.write(GuestArrivalFailed {
             reason: GuestArrivalFailure::MissingPolicy,
         });
         return;
-    };
+    }
     let Some((_, member, entrance, gate)) = entrances
         .iter()
         .filter(|(_, member, _, _)| member.root == root)
@@ -326,13 +329,15 @@ pub(crate) fn spawn_arriving_guests(params: GuestArrivalParams) {
         ) else {
             break;
         };
-        let favourite = super::guest_favourite_animal_trend_execution::choose_favourite_animal_for_spawned_guest(
-            favourite_policy,
-            &mut favourite_trend,
-            definitions.animal_adoption_species_eligibility(),
-            current_fame_percent,
-            &mut state.rng,
-        );
+        let favourite = favourite_policy.and_then(|policy| {
+            super::guest_favourite_animal_trend_execution::choose_favourite_animal_for_spawned_guest(
+                policy,
+                &mut favourite_trend,
+                definitions.animal_adoption_species_eligibility(),
+                current_fame_percent,
+                &mut state.rng,
+            )
+        });
         debug!(tick = clock.tick, guest = ?guest_id, ?position, entrance = ?entrance.inside,
             distance_m = position.xz().distance(entrance.inside.xz()),
             "guest spawned for arrival at its displaced entrance point");
