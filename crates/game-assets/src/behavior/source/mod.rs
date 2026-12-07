@@ -1,6 +1,7 @@
 //! Assembly of behavior-set and behavior-task documents from repaired source nodes.
 
 use std::io;
+use crate::source_document::blue_fang_source_numeric_lexeme::parse_blue_fang_source_numeric_lexeme;
 
 use openzt2_game_data::{
     behavior::document::{BehaviorDocument, BehaviorSet, BehaviorTask},
@@ -100,9 +101,7 @@ fn lower_behavior_task_declaration(
         priority: behavior_task_node
             .attribute("Priority")
             .map(|priority| {
-                priority
-                    .parse::<f32>()
-                    .ok()
+                parse_blue_fang_source_numeric_lexeme::<f32>(priority)
                     .filter(|value| value.is_finite())
                     .ok_or_else(|| {
                         invalid_behavior_source_data(format!(
@@ -162,9 +161,8 @@ fn lower_behavior_task_delay(node: &DataNode) -> io::Result<Option<[f32; 2]>> {
         (None, None) => Ok(None),
         (minimum, maximum) => {
             let parse = |value: &str| -> io::Result<f32> {
-                value
-                    .parse()
-                    .map_err(|_| invalid_behavior_source_data("invalid task delay"))
+                parse_blue_fang_source_numeric_lexeme::<f32>(value)
+                    .ok_or_else(|| invalid_behavior_source_data(format!("invalid task delay {value:?}")))
             };
             let range = [
                 parse(minimum.unwrap_or("0"))?,
