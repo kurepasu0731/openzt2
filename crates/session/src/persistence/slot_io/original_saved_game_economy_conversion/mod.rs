@@ -116,11 +116,7 @@ pub(super) fn read_original_saved_economy(
         zoo_cash: money(current, "cash")?,
         unlimited_cash: Some(unlimited_cash),
         admission_price: money(status, "adultAdmission")?,
-        admissions_open: match required(status, "zoo_is_open")? {
-            "true" => true,
-            "false" => false,
-            _ => return Err(invalid("saved zoo open state is not a boolean")),
-        },
+        admissions_open: saved_boolean(required(status, "zoo_is_open")?)?,
         current_calendar_month: u32::from(calendar.year) * 12
             + u32::from(calendar.month.saturating_sub(1)),
         lifetime_income: money(zoo, "lifetimeIncome")?,
@@ -150,6 +146,14 @@ pub(super) fn read_original_saved_economy(
         ));
     }
     Ok(economy)
+}
+
+fn saved_boolean(value: &str) -> io::Result<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" => Ok(true),
+        "false" | "0" => Ok(false),
+        _ => Err(invalid("saved zoo open state is not a boolean")),
+    }
 }
 
 fn month_row(
@@ -205,6 +209,17 @@ mod tests {
     use openzt2_game_assets::source_document::{
         blue_fang_source_document_parsing::parse_blue_fang_source_document, path::AssetPath,
     };
+
+    #[test]
+    fn classic_saved_admissions_open_preserves_boolean_spellings() {
+        for value in ["true", "TRUE", "1"] {
+            assert!(saved_boolean(value).unwrap());
+        }
+        for value in ["false", "False", "0"] {
+            assert!(!saved_boolean(value).unwrap());
+        }
+        assert!(saved_boolean("2").is_err());
+    }
 
     #[test]
     fn economy_uses_current_zoo_cash_and_preserves_carried_visitors() -> io::Result<()> {
