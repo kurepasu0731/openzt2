@@ -250,22 +250,27 @@ jobs:
           if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/classic-base-game-support' -and '${{ matrix.id }}' -eq 'windows-amd64') {
             cargo check --locked --release --target '${{ matrix.rust_target }}' --tests -p openzt2_game_assets -p openzt2_visitors -p openzt2_animals -p openzt2_zoo_staff
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            # Run focused synthetic tests, which require no original game assets.
+            # Cargo accepts a filter matching zero tests as success. Require
+            # each selected group to execute at least one successful test.
+            function Invoke-ClassicRegression([string] $Package, [string] $Filter) {
+              $output = cargo test --locked --release --target '${{ matrix.rust_target }}' -p $Package --lib $Filter 2>&1 | ForEach-Object { "$_" }
+              $code = $LASTEXITCODE
+              $output | ForEach-Object { Write-Host $_ }
+              if ($code -ne 0) { exit $code }
+              if (-not ($output -match 'test result: ok\. [1-9][0-9]* passed; 0 failed;')) {
+                throw "Regression filter ran no passing tests: $Package / $Filter"
+              }
+            }
             foreach ($filter in @('classic_guest_policy_tests', 'species_precedence_tests', 'classic_adoption_tests', 'saved_context_catalogue_tests', 'saved_context_normalization_tests', 'direct_and_wrapped_saved_contexts_produce_the_same_map_metadata')) {
-              cargo test --locked --release --target '${{ matrix.rust_target }}' -p openzt2_game_assets --lib $filter
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              Invoke-ClassicRegression 'openzt2_game_assets' $filter
             }
             foreach ($filter in @('classic_offer_visibility_tests', 'explicitly_named_sex_neutral_young_model_resolves_to_concrete_sex', 'adoption_transaction_tests', 'adoption_inventory_integrity_tests')) {
-              cargo test --locked --release --target '${{ matrix.rust_target }}' -p openzt2_animals --lib $filter
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              Invoke-ClassicRegression 'openzt2_animals' $filter
             }
-            cargo test --locked --release --target '${{ matrix.rust_target }}' -p openzt2_session --lib classic_single_offer_layout_keeps_the_existing_two_option_snapshot_format
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            cargo test --locked --release --target '${{ matrix.rust_target }}' -p openzt2_information --lib adoption_activation_integrity_tests
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Invoke-ClassicRegression 'openzt2_session' 'classic_single_offer_layout_keeps_the_existing_two_option_snapshot_format'
+            Invoke-ClassicRegression 'openzt2_information' 'adoption_activation_integrity_tests'
             foreach ($filter in @('guest_arrival_grid_tests', 'delay_tests', 'entrance_displacement_follows_the_gate_and_stops_inside_the_map')) {
-              cargo test --locked --release --target '${{ matrix.rust_target }}' -p openzt2_visitors --lib $filter
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              Invoke-ClassicRegression 'openzt2_visitors' $filter
             }
           }
           python tools/release/package.py package --target '${{ matrix.id }}'
