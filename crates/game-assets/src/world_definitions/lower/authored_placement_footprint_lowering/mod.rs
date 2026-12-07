@@ -153,8 +153,10 @@ pub(super) fn bind_authored_placeable(
     output: &mut WorldDefinitionLoweringTables,
 ) -> Result<u32, BindError> {
     let placement_data = record.descendant_named("ZTPlacementData");
-    let authored_cardinal = authored_footprint_dimensions(placement_data, "cfootprint")?;
-    let authored_diagonal = authored_footprint_dimensions(placement_data, "dfootprint")?;
+    let authored_cardinal = authored_footprint_dimensions(placement_data, "cfootprint")
+        .map_err(|error| BindError::record(record, error.message))?;
+    let authored_diagonal = authored_footprint_dimensions(placement_data, "dfootprint")
+        .map_err(|error| BindError::record(record, error.message))?;
     let authored_grid = |dimensions: [f32; 2]| dimensions.map(|value| value.ceil() as i16);
     let authored_pivot =
         |dimensions: [f32; 2]| dimensions.map(|value| (value * 50.0).round() as i16);
@@ -289,8 +291,8 @@ pub(super) fn authored_footprint_dimensions(
         return Ok(None);
     };
     let dimension = |attribute: &str| {
-        footprint
-            .attribute_named_any(&[attribute])
+        let authored = footprint.attribute_named_any(&[attribute]);
+        authored
             .and_then(parse_blue_fang_source_numeric_lexeme::<f32>)
             .filter(|value| {
                 value.is_finite()
@@ -298,7 +300,10 @@ pub(super) fn authored_footprint_dimensions(
                     && (value * AUTHORED_FOOTPRINT_TILE_M).ceil() <= f32::from(i16::MAX)
                     && value * AUTHORED_FOOTPRINT_TILE_M * 50.0 <= f32::from(i16::MAX)
             })
-            .ok_or_else(|| simple_error(format!("{name} has invalid authored {attribute}")))
+            .ok_or_else(|| simple_error(format!(
+                "{name} has invalid authored {attribute}: {}",
+                authored.map_or_else(|| "<missing>".to_owned(), |value| format!("{value:?}"))
+            )))
     };
     // An authored footprint counts the original's 2 m tiles, as the Extinct
     // Research Lab's 9x4 holds its 17.6 x 8.8 m model; placement cells are 1 m.
@@ -381,4 +386,30 @@ fn authored_dock_arrow(
     Ok(Some(
         openzt2_game_data::world_definitions::object_placement::DockArrow { size_metres },
     ))
+}
+
+
+#[cfg(test)]
+mod footprint_diagnostic_tests {
+    use super::*;
+    use crate::source_document::{
+        blue_fang_source_document_parsing::parse_blue_fang_source_document,
+        path::AssetPath,
+        resolved_source_record_index::SourceIndex,
+    };
+
+    #[test]
+    fn malformed_footprint_reports_original_value_and_owner() {
+        let document = parse_blue_fang_source_document(
+            AssetPath::new("entities/test.xml"),
+            br#"<BFTypedBinder binderType="Test"><shared><ZTPlacementData><cfootprint width="invalid" height="1"/></ZTPlacementData></shared></BFTypedBinder>"#,
+        ).unwrap();
+        let index = SourceIndex::build([&document]).unwrap();
+        let record = index.find("Test").unwrap();
+        let mut tables = WorldDefinitionLoweringTables::default();
+        let error = bind_authored_placeable(&record, None, false, 0, &mut tables).unwrap_err();
+        assert_eq!(error.virtual_path, "entities/test.xml");
+        assert!(error.message.contains("cfootprint has invalid authored width: \"invalid\""));
+        assert!(tables.document.placeables.is_empty());
+    }
 }
