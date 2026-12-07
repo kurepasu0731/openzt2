@@ -71,8 +71,8 @@ pub(super) async fn load_primary_supporting_and_referenced_ui_source_documents(
                 .then(|| path.to_string_lossy().into_owned())
             }));
     for supporting_source_path in supporting_source_paths {
-        // The original release lacks the later animal alert overlay and
-        // locked adoption slot layout. Keep errors fatal for present documents.
+        // The original release lacks the later animal alert and locked-slot
+        // overlays, and defines its pause display inside shell.xml. Keep errors fatal for present documents.
         if is_absent_classic_optional_ui_document(asset_archives, &supporting_source_path) {
             continue;
         }
@@ -136,7 +136,11 @@ fn is_absent_classic_optional_ui_document(
     source_path: &str,
 ) -> bool {
     archives.is_classic_edition()
-        && ["ui/layout/animalfindbuttons.xml", "ui/layout/blankslot.xml"]
+        && [
+            "ui/layout/animalfindbuttons.xml",
+            "ui/layout/blankslot.xml",
+            "ui/layout/pause.xml",
+        ]
             .iter()
             .any(|path| source_path.eq_ignore_ascii_case(path))
         && archives.read_source(Path::new(source_path))
@@ -157,6 +161,7 @@ mod tests {
         let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![archive])?;
         assert!(is_absent_classic_optional_ui_document(&archives, "ui/layout/animalfindbuttons.xml"));
         assert!(is_absent_classic_optional_ui_document(&archives, "ui/layout/blankslot.xml"));
+        assert!(is_absent_classic_optional_ui_document(&archives, "ui/layout/pause.xml"));
         assert!(!is_absent_classic_optional_ui_document(&archives, "ui/layout/shell.xml"));
         assert!(!is_absent_classic_optional_ui_document(&archives, "ui/layout/hotkeys.xml"));
         Ok(())
@@ -173,6 +178,7 @@ mod tests {
         let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![uc])?;
         assert!(!is_absent_classic_optional_ui_document(&archives, path));
         assert!(!is_absent_classic_optional_ui_document(&archives, "ui/layout/blankslot.xml"));
+        assert!(!is_absent_classic_optional_ui_document(&archives, "ui/layout/pause.xml"));
         Ok(())
     }
 }
