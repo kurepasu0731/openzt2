@@ -250,6 +250,11 @@ jobs:
           if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/classic-base-game-support' -and '${{ matrix.id }}' -eq 'windows-amd64') {
             cargo check --locked --release --target '${{ matrix.rust_target }}' --tests -p openzt2_game_assets -p openzt2_visitors -p openzt2_animals -p openzt2_zoo_staff
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            # Run focused synthetic tests, which require no original game assets.
+            foreach ($filter in @('classic_guest_policy_tests', 'species_precedence_tests')) {
+              cargo test --locked --release --target '${{ matrix.rust_target }}' -p openzt2_game_assets --lib $filter
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
           }
           python tools/release/package.py package --target '${{ matrix.id }}'
           exit $LASTEXITCODE
