@@ -317,7 +317,21 @@ fn lower_variant(
         bool_attr(variant, "alwaysKeepSoundHandle")?,
     );
     set_flag(&mut flags, VARIANT_CUE_REFERENCE, cue_reference);
-    let min_distance = number::<f32>(variant, "mindist")?;
+    let corrected_min_distance = attr(variant, "mindist").and_then(|value| {
+        crate::original_game_asset_typo_fixups::corrected_audio_numeric_value(
+            document.path.as_str(), "mindist", value,
+        )
+    });
+    let min_distance = if let Some(value) = corrected_min_distance {
+        bevy::log::warn!(
+            document = document.path.as_str(),
+            field = "mindist",
+            "applying known original-game black rhinoceros distance typo correction"
+        );
+        value.parse::<f32>().ok()
+    } else {
+        number::<f32>(variant, "mindist")?
+    };
     let max_distance = number::<f32>(variant, "maxdist")?;
     Ok(Some(AudioVariant {
         source_id: if cue_reference {
