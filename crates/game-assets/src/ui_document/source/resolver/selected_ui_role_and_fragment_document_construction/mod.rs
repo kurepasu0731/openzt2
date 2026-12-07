@@ -192,6 +192,7 @@ pub(super) fn construct_selected_ui_role_and_fragment_document_lowering_inputs(
         all_named_templates,
         reusable_row_template_names,
         &resolved_dependencies,
+        resolution_profile.classic_edition,
     )?;
     let mut fragment_documents = source_documents
         .into_iter()
@@ -237,6 +238,7 @@ fn construct_native_adoption_slot_fragment_document(
     all_named_templates: &BTreeMap<String, SourceUiNode>,
     reusable_row_template_names: &BTreeSet<String>,
     resolved_dependencies: &UiResolvedDependencies,
+    classic_edition: bool,
 ) -> Result<Option<AuthoredUiDocument>, UiSourceDocumentGap> {
     let (Some(adoption_button), Some(adopt_icon)) = (
         source_documents.get("ui/layout/adoptbutton.xml"),
@@ -244,22 +246,26 @@ fn construct_native_adoption_slot_fragment_document(
     ) else {
         return Ok(None);
     };
-    let blank_slot = source_documents.get("ui/layout/blankslot.xml");
+    let blank_slot = (!classic_edition)
+        .then(|| source_documents.get("ui/layout/blankslot.xml"))
+        .flatten();
     // The original adoption template defines its own icon geometry. Use it
     // when the later locked-slot layout and purchase-icon template are absent.
-    let Some(purchase_icon_region) = all_named_templates
-        .get("purchaseicon")
-        .and_then(|template| template.region.as_ref())
-        .or_else(|| blank_slot.is_none().then(|| adopt_icon.region.as_ref()).flatten())
-    else {
+    let purchase_icon_region = if classic_edition {
+        adopt_icon.region.as_ref()
+    } else {
+        all_named_templates.get("purchaseicon").and_then(|template| template.region.as_ref())
+    };
+    let Some(purchase_icon_region) = purchase_icon_region else {
         return Ok(None);
     };
     let mut source_document = adoption_button.clone();
     source_document.path = AssetPath::new(ADOPTION_SLOT_ROW_DOCUMENT);
-    for (name, y) in [
+    let offer_positions = [
         ("Primary Adoption Offer", 0.0),
         ("Secondary Adoption Offer", 48.0),
-    ] {
+    ];
+    for (name, y) in offer_positions.into_iter().take(if classic_edition { 1 } else { 2 }) {
         let mut icon = adopt_icon.clone();
         icon.name = Some(name.to_owned());
         icon.template_name = None;
@@ -403,21 +409,33 @@ mod classic_adoption_tests {
             )
         };
         let row_path = "ui/layout/adoptbutton.xml";
-        let row = parse(row_path, br#"<UIToggleSet><UIRegion w="60" h="100"/></UIToggleSet>"#);
+        let row = parse(row_path, br#"<UIToggleSet><UIRegion w="60" h="58"/></UIToggleSet>"#);
         let icon = parse("ui/template/adopt.xml", br#"<UIButton templateName="adopt"><UIRegion w="56" h="48"/></UIButton>"#);
         let sources = BTreeMap::from([(row_path.to_owned(), row)]);
         let templates = BTreeMap::from([("adopt".to_owned(), icon.root)]);
         let fragment = construct_native_adoption_slot_fragment_document(
-            &sources, &templates, &BTreeSet::new(), &UiResolvedDependencies::default(),
+            &sources, &templates, &BTreeSet::new(), &UiResolvedDependencies::default(), true,
         ).expect("valid adoption fragment").expect("adoption row exists");
         assert!(fragment.source.root.children.iter().any(|node| {
             node.name.as_deref() == Some("Primary Adoption Offer") && node.region.is_some()
         }));
-        assert!(fragment.source.root.children.iter().any(|node| {
-            node.name.as_deref() == Some("Secondary Adoption Offer") && node.region.is_some()
+        assert!(!fragment.source.root.children.iter().any(|node| {
+            node.name.as_deref() == Some("Secondary Adoption Offer")
         }));
+        assert_eq!(fragment.source.root.region, sources[row_path].root.region);
         assert!(!fragment.source.root.children.iter().any(|node| {
             node.name.as_deref() == Some("Locked Adoption Slot")
+        }));
+
+        // The same synthetic documents with the later purchase template
+        // must continue to produce two offers in the expanded edition.
+        let mut expanded_templates = templates.clone();
+        expanded_templates.insert("purchaseicon".to_owned(), templates["adopt"].clone());
+        let expanded = construct_native_adoption_slot_fragment_document(
+            &sources, &expanded_templates, &BTreeSet::new(), &UiResolvedDependencies::default(), false,
+        ).unwrap().unwrap();
+        assert!(expanded.source.root.children.iter().any(|node| {
+            node.name.as_deref() == Some("Secondary Adoption Offer")
         }));
     }
 }
