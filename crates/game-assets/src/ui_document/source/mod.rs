@@ -45,6 +45,7 @@ pub(in crate::ui_document) async fn lower(
         &documents,
         dependencies,
         source_path,
+        archives.is_classic_edition(),
     )
     .map_err(|gap| {
         io::Error::new(
