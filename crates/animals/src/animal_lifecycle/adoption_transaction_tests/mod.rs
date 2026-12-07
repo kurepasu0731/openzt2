@@ -408,3 +408,43 @@ fn failed_paid_spawn_refunds_once_through_a_distinct_live_operation() {
     assert_ne!(completed[0].operation, completed[1].operation);
     assert!(app.world().resource::<Messages<AnimalAdopted>>().is_empty());
 }
+
+
+#[test]
+fn limited_stock_adoption_batch_cannot_charge_or_spawn_more_than_available() {
+    use super::adoption_offer_inventory_types::{
+        AnimalAdoptionOffer, AnimalAdoptionOfferInventory, AnimalAdoptionOfferSlot,
+    };
+    let (mut app, root) = setup(10_000);
+    let species = AssetId::from_key("test_species");
+    app.world_mut().resource_mut::<Messages<AdoptAnimal>>().clear();
+    app.world_mut().entity_mut(root).insert(
+        AnimalAdoptionOfferInventory::from_restored_adoption_offer_inventory_state(
+            vec![AnimalAdoptionOfferSlot::from_restored_adoption_offer_slot_state(
+                [Some(AnimalAdoptionOffer::from_restored_adoption_offer_state(
+                    species, [1, 1], 0.0, None, 0.0,
+                )), None],
+                [0.0; 2],
+            )],
+            [1, 3],
+        ),
+    );
+    for _ in 0..2 {
+        app.world_mut().write_message(AdoptAnimal {
+            species,
+            variant: None,
+            sex: Some(Sex::Female),
+            offer_slot_index: Some(0),
+            world: root,
+            habitat: None,
+            transform: Transform::from_xyz(0.5, 0.0, 0.5),
+        });
+    }
+    advance_fixed(&mut app);
+    assert_eq!(animal_count(&mut app), 1);
+    assert_eq!(app.world().resource::<ZooCash>().0, Money(8_750));
+    assert_eq!(app.world().resource::<Messages<AnimalAdopted>>().len(), 1);
+    let inventory = app.world().get::<AnimalAdoptionOfferInventory>(root).unwrap();
+    assert_eq!(inventory.offer_at_slot(0, 0).unwrap().remaining_by_sex(), [0, 1]);
+    assert_no_pending_adoption(&mut app);
+}
