@@ -144,7 +144,7 @@ pub(crate) fn claim_highest_ranked_compatible_jobs_for_available_staff(
             target_trash_level_q16: waste
                 .get(job.target)
                 .ok()
-                .map(|waste| i32::from(waste.contained_waste_units) << 16),
+                .map(|waste| i32::from(waste.contained_waste_units).saturating_mul(1 << 16)),
             target_filter_dirtiness_q16: filters
                 .get(job.target)
                 .ok()
@@ -296,7 +296,7 @@ pub(crate) fn claim_highest_ranked_compatible_jobs_for_available_staff(
                     target_trash_level_q16: waste
                         .get(job.target)
                         .ok()
-                        .map(|waste| i32::from(waste.contained_waste_units) << 16),
+                        .map(|waste| i32::from(waste.contained_waste_units).saturating_mul(1 << 16)),
                     target_filter_dirtiness_q16: filters
                         .get(job.target)
                         .ok()
