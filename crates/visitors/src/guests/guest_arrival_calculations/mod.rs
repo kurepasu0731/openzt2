@@ -68,8 +68,10 @@ pub(super) fn generation_delay_ticks(
 ) -> u64 {
     let low = policy.delay_ns[0];
     let high = policy.delay_ns[1].max(low);
-    let width = high.saturating_sub(low).saturating_add(1);
-    let delay_ns = low.saturating_add(u64::from(rng.next_u32()) % width.max(1));
+    let delay_ns = low.saturating_add(guest_generation_delay_offset_ns(
+        high.saturating_sub(low),
+        rng.next_u32(),
+    ));
     let fixed_hz = u64::from(asset.timing().fixed_hz.max(1));
     delay_ns
         .saturating_mul(fixed_hz)
@@ -181,4 +183,39 @@ pub(super) fn displaced_from_entrance_gate(
 
 pub(super) fn random_unit(rng: &mut DeterministicRng) -> f32 {
     rng.next_u32() as f32 / u32::MAX as f32
+}
+
+
+/// Preserve the existing single random draw and the legacy mapping for short
+/// intervals. A nanosecond span wider than u32 must scale that draw instead:
+/// a modulo of a 32-bit value can never reach its upper portion.
+fn guest_generation_delay_offset_ns(span: u64, draw: u32) -> u64 {
+    if span < u64::from(u32::MAX) {
+        return u64::from(draw) % (span + 1);
+    }
+    ((u128::from(draw) * (u128::from(span) + 1)) >> 32) as u64
+}
+
+#[cfg(test)]
+mod delay_tests {
+    use super::*;
+
+    #[test]
+    fn wide_delay_spans_reach_the_authored_upper_region() {
+        let span = 8_000_000_000;
+        assert_eq!(guest_generation_delay_offset_ns(span, 0), 0);
+        assert_eq!(guest_generation_delay_offset_ns(span, 1 << 31), 4_000_000_000);
+        let upper = guest_generation_delay_offset_ns(span, u32::MAX);
+        assert!(upper > 7_999_999_990 && upper <= span);
+        assert_eq!(guest_generation_delay_offset_ns(u64::from(u32::MAX), u32::MAX), u64::from(u32::MAX));
+        assert!(guest_generation_delay_offset_ns(u64::MAX, u32::MAX) > u64::MAX / 2);
+    }
+
+    #[test]
+    fn short_spans_preserve_the_existing_mapping() {
+        for draw in [0, 1, 123, u32::MAX] {
+            assert_eq!(guest_generation_delay_offset_ns(0, draw), 0);
+            assert_eq!(guest_generation_delay_offset_ns(999, draw), u64::from(draw) % 1000);
+        }
+    }
 }
