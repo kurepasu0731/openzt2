@@ -123,17 +123,42 @@ impl AnimalAdoptionOfferInventory {
             .as_ref()
     }
 
-    pub fn actionable_offers(&self, sex: Sex) -> impl Iterator<Item = (u16, &AnimalAdoptionOffer)> {
-        self.slots
-            .iter()
-            .enumerate()
-            .flat_map(move |(index, slot)| {
-                slot.offers.iter().filter_map(move |offer| {
-                    let offer = offer.as_ref()?;
-                    (offer.unlock_remaining_seconds <= 0.0 && offer.remaining_for_sex(sex) != 0)
-                        .then_some((index.min(usize::from(u16::MAX)) as u16, offer))
-                })
+    /// Map a presentation option to its stored option, retaining the two-option
+    /// snapshot format. An older classic save may still contain a second offer;
+    /// display it after the primary expires instead of silently discarding it.
+    pub fn visible_offer_at_slot(
+        &self,
+        slot_index: usize,
+        presentation_index: usize,
+        single_offer_layout: bool,
+    ) -> Option<(usize, &AnimalAdoptionOffer)> {
+        if single_offer_layout {
+            if presentation_index != 0 {
+                return None;
+            }
+            return self.offer_at_slot(slot_index, 0).map(|offer| (0, offer))
+                .or_else(|| self.offer_at_slot(slot_index, 1).map(|offer| (1, offer)));
+        }
+        self.offer_at_slot(slot_index, presentation_index)
+            .map(|offer| (presentation_index, offer))
+    }
+
+    pub fn actionable_offers_for_layout(
+        &self,
+        sex: Sex,
+        single_offer_layout: bool,
+    ) -> impl Iterator<Item = (u16, &AnimalAdoptionOffer)> {
+        self.slots.iter().enumerate().flat_map(move |(index, _)| {
+            (0..if single_offer_layout { 1 } else { 2 }).filter_map(move |presentation_index| {
+                let (_, offer) = self.visible_offer_at_slot(index, presentation_index, single_offer_layout)?;
+                (offer.unlock_remaining_seconds <= 0.0 && offer.remaining_for_sex(sex) != 0)
+                    .then_some((index.min(usize::from(u16::MAX)) as u16, offer))
             })
+        })
+    }
+
+    pub fn actionable_offers(&self, sex: Sex) -> impl Iterator<Item = (u16, &AnimalAdoptionOffer)> {
+        self.actionable_offers_for_layout(sex, false)
     }
 
     pub fn offer_is_actionable(&self, slot_index: usize, species: AssetId, sex: Sex) -> bool {
@@ -144,5 +169,32 @@ impl AnimalAdoptionOfferInventory {
                     && offer.remaining_for_sex(sex) != 0
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod classic_offer_visibility_tests {
+    use super::*;
+
+    #[test]
+    fn single_offer_layout_preserves_restored_secondary_without_selecting_hidden_offers() {
+        let offer = |key| AnimalAdoptionOffer::from_restored_adoption_offer_state(
+            AssetId::from_key(key), [1, 1], 0.0, None, 0.0,
+        );
+        let first = offer("synthetic_first");
+        let second = offer("synthetic_second");
+        let mut inventory = AnimalAdoptionOfferInventory::from_restored_adoption_offer_inventory_state(
+            vec![AnimalAdoptionOfferSlot::from_restored_adoption_offer_slot_state(
+                [Some(first), Some(second)], [0.0; 2],
+            )],
+            [1, 3],
+        );
+        assert_eq!(inventory.actionable_offers_for_layout(Sex::Female, true).count(), 1);
+        assert_eq!(inventory.actionable_offers(Sex::Female).count(), 2);
+        assert_eq!(inventory.visible_offer_at_slot(0, 0, true), Some((0, &first)));
+        assert_eq!(inventory.visible_offer_at_slot(0, 1, true), None);
+        inventory.slots[0].offers[0] = None;
+        assert_eq!(inventory.visible_offer_at_slot(0, 0, true), Some((1, &second)));
+        assert_eq!(inventory.actionable_offers_for_layout(Sex::Female, true).next(), Some((0, &second)));
     }
 }
