@@ -2,7 +2,9 @@ use super::world_definition_lowering_tables::WorldDefinitionLoweringTables;
 use super::world_definition_source_value_reading_and_conversion::{id, required_element};
 use crate::source_document::ordered_source_document_types::OrderedSourceDocumentNode;
 use crate::source_document::resolved_source_record_index::{BindError, RecordView};
-use crate::source_document::source_document_semantic_name::canonicalize_source_document_record_key;
+use crate::source_document::source_document_semantic_name::{
+    canonicalize_source_document_record_key, source_document_names_are_semantically_equal,
+};
 use openzt2_game_data::world_definitions::guest_simulation_definitions::PersonNamePool;
 
 pub(super) fn bind_person_names(
@@ -23,7 +25,7 @@ pub(super) fn bind_person_names(
     for pool in record
         .source_document_element()
         .element_children()
-        .filter(|child| canonicalize_source_document_record_key(child.name.as_str()) == "locstring")
+        .filter(|child| source_document_names_are_semantically_equal(child.name.as_str(), "LOC_STRING"))
     {
         let key_text = required_element(&pool, &["_locID", "locID"])?;
         let key = id(key_text);
