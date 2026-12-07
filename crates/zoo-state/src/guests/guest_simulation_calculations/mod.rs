@@ -92,8 +92,8 @@ pub fn memory_value(kind: GuestMemoryKind, satisfaction: i16, education: i16) ->
 }
 
 pub fn inclusive_u32(low: u32, high: u32, random: u32) -> u32 {
-    let width = high.saturating_sub(low).saturating_add(1);
-    low.saturating_add(random % width.max(1))
+    let width = u64::from(high.saturating_sub(low)) + 1;
+    low.saturating_add((u64::from(random) % width) as u32)
 }
 
 /// The authored `LeaveZoo` task (`leaveZoo="true"`) applies once the guest's
@@ -137,5 +137,17 @@ pub fn reached_action(purpose: GuestVisitPurpose, visible: bool) -> ReachedActio
         | GuestVisitPurpose::Shop
         | GuestVisitPurpose::Show
         | GuestVisitPurpose::Tour => ReachedAction::RequestService,
+    }
+}
+
+#[cfg(test)]
+mod classic_guest_range_tests {
+    use super::*;
+
+    #[test]
+    fn inclusive_range_preserves_full_width_and_degenerate_bounds() {
+        assert_eq!(inclusive_u32(0, u32::MAX, u32::MAX), u32::MAX);
+        assert_eq!(inclusive_u32(2, 4, 2), 4);
+        assert_eq!(inclusive_u32(7, 3, 100), 7);
     }
 }
