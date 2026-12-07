@@ -280,6 +280,9 @@ pub(crate) fn spawn_arriving_guests(params: GuestArrivalParams) {
     for _ in 0..count {
         let rarity = choose_guest_rarity(policy.rarity_thresholds, &mut state.rng);
         let Some(definition) = choose_guest_definition(definitions, rarity, &mut state.rng) else {
+            failed.write(GuestArrivalFailed {
+                reason: GuestArrivalFailure::MissingGuestArchetype,
+            });
             break;
         };
         let guest_id = definition.id;
