@@ -85,6 +85,11 @@ pub(super) fn lower_resolved_world_definition_source_document_closure_to_canonic
                 || (document.path.key() == primary_path
                     && primary_path.starts_with("locations/")
                     && primary_path.ends_with("initiallocs.xml"))
+                // Person name pools are structured localization resources,
+                // but their consumers are the guest/staff world definitions.
+                || (document.path.key() == primary_path
+                    && matches!(primary_path.as_str(),
+                        "lang/1033/peoplenames.xml" | "lang/1041/peoplenames.xml"))
                 || matches!(
                     classify_source_document(document),
                     SourceDocumentKind::SpeciesOrEntity
