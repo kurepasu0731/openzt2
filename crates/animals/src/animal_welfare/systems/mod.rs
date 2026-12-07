@@ -68,11 +68,31 @@ fn species_needs<'a>(
     ])
 }
 
+/// Identify absent welfare rows without inventing default biological values.
+fn missing_welfare_need_kinds<'a>(kinds: impl IntoIterator<Item = &'a NeedKind>) -> Vec<NeedKind> {
+    let mut present = [false; 11];
+    for kind in kinds {
+        if let Some(rank) = need_rank(kind) {
+            present[rank] = true;
+        }
+    }
+    [
+        NeedKind::Hunger, NeedKind::Thirst, NeedKind::Rest, NeedKind::Privacy,
+        NeedKind::Social, NeedKind::Exercise, NeedKind::Stimulation,
+        NeedKind::Environment, NeedKind::Health, NeedKind::Hygiene, NeedKind::Bathroom,
+    ]
+    .into_iter()
+    .enumerate()
+    .filter_map(|(rank, kind)| (!present[rank]).then_some(kind))
+    .collect()
+}
+
 pub(crate) fn initialize_animal_needs(
     mut commands: Commands,
     zoo_seed: Res<ZooSeed>,
     assets: Res<Assets<SpeciesAsset>>,
     index: Res<SpeciesAssets>,
+    mut reported_incomplete_species: Local<std::collections::HashSet<openzt2_game_data::AssetId>>,
     animals: Query<
         (
             Entity,
@@ -87,8 +107,16 @@ pub(crate) fn initialize_animal_needs(
 ) {
     for (entity, persistent_id, species, scripted) in &animals {
         let Some(needs) = species_needs(&index, &assets, species) else {
+            // Only report a loaded species, not an asset still being hydrated.
+            if let Some(definition) = index.get(&assets).and_then(|view| view.find(species.species)) {
+                if reported_incomplete_species.insert(species.species) {
+                    let missing = missing_welfare_need_kinds(definition.needs.iter().map(|row| &row.kind));
+                    warn!(species = ?species.species, ?missing, "animal welfare initialization blocked by missing authored needs");
+                }
+            }
             continue;
         };
+        reported_incomplete_species.remove(&species.species);
         let mut random =
             DeterministicRng::from_entity(*zoo_seed, *persistent_id, RngDomain::AnimalNeeds);
         let mut sample = |need: &SpeciesNeed| {
@@ -768,5 +796,27 @@ pub(super) fn derive_animal_welfare(
             });
             *band = next_band;
         }
+    }
+}
+
+
+#[cfg(test)]
+mod incomplete_welfare_diagnostic_tests {
+    use super::*;
+
+    #[test]
+    fn missing_welfare_diagnostic_ignores_optional_reproduction() {
+        let kinds = [
+            NeedKind::Hunger, NeedKind::Thirst, NeedKind::Rest, NeedKind::Privacy,
+            NeedKind::Social, NeedKind::Exercise, NeedKind::Stimulation,
+            NeedKind::Environment, NeedKind::Health, NeedKind::Hygiene, NeedKind::Bathroom,
+        ];
+        assert!(missing_welfare_need_kinds(&kinds).is_empty());
+        let incomplete = [NeedKind::Hunger, NeedKind::Reproduction];
+        let missing = missing_welfare_need_kinds(&incomplete);
+        assert_eq!(missing.len(), 10);
+        assert!(missing.contains(&NeedKind::Thirst));
+        assert!(!missing.contains(&NeedKind::Hunger));
+        assert!(!missing.contains(&NeedKind::Reproduction));
     }
 }
