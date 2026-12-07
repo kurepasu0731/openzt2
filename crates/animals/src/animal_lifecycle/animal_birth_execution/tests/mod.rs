@@ -227,3 +227,37 @@ fn birth_action_spawns_one_young_variant_with_mother_and_mate() {
         1
     );
 }
+
+
+#[test]
+fn explicitly_named_sex_neutral_young_model_resolves_to_concrete_sex() {
+    use crate::animal_lifecycle::animal_spawn_resolution::resolve_species_and_variant_to_animal_spawn_components;
+    let mut app = App::new();
+    app.init_resource::<Assets<SpeciesAsset>>()
+        .init_resource::<SpeciesAssets>();
+    let mut authored = document();
+    authored.variants.truncate(1);
+    authored.variants[0].variant.sex = Sex::Any;
+    install_species(&mut app, &authored);
+    let index = app.world().resource::<SpeciesAssets>();
+    let assets = app.world().resource::<Assets<SpeciesAsset>>();
+    let view = index.get(assets).unwrap();
+    let species = &authored.species[0];
+    let variant = authored.variants[0].variant.id;
+    let mut random = DeterministicRng::from_entity(
+        ZooSeed(1), PersistentId(20), RngDomain::Reproduction,
+    );
+    let mut same_random = random.clone();
+    let resolve = |requested_sex, rng: &mut DeterministicRng| {
+        resolve_species_and_variant_to_animal_spawn_components(
+            view, species, Some(variant), requested_sex, LifeStage::Young, 10, rng,
+        )
+    };
+    let child = resolve(None, &mut random).expect("sex-neutral model can represent either sex");
+    assert!(matches!(child.sex, Sex::Female | Sex::Male));
+    assert_eq!(child.sex, resolve(None, &mut same_random).unwrap().sex);
+    assert_eq!(child.variant, variant);
+    assert_eq!(resolve(Some(Sex::Female), &mut random).unwrap().sex, Sex::Female);
+    assert_eq!(resolve(Some(Sex::Male), &mut random).unwrap().sex, Sex::Male);
+    assert!(resolve(Some(Sex::Any), &mut random).is_none());
+}
