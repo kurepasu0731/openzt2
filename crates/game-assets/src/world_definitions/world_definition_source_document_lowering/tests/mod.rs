@@ -160,3 +160,21 @@ fn disease_manager_keeps_each_disease_and_its_exposure_rules() {
     assert!(!scratch.search_for_targets);
     assert!(love.force_only);
 }
+
+
+#[test]
+fn japanese_person_name_pool_survives_world_definition_lowering() {
+    let path = "lang/1041/peoplenames.xml";
+    let source = parse_blue_fang_source_document(
+        AssetPath::new(path),
+        r#"<ZT2Strings><LOC_STRING _locID="test:person" delimiter=" "><first><name>太郎</name></first><last><name>山田</name></last></LOC_STRING></ZT2Strings>"#.as_bytes(),
+    ).unwrap();
+    let document = lower_resolved_world_definition_source_document_closure_to_canonical_document(
+        &[source], &BlueFangActorManifestModelAndSceneResolutionIndex::default(), path, [0, 0],
+    ).unwrap().expect("name pool is a world definition");
+    let pool = &document.person_name_pools[0];
+    assert_eq!(pool.locale, AssetId::from_key("1041"));
+    assert_eq!(pool.id, AssetId::from_key("test:person"));
+    assert_eq!(pool.first_names, vec!["太郎".to_owned()]);
+    assert_eq!(pool.last_names, vec!["山田".to_owned()]);
+}
