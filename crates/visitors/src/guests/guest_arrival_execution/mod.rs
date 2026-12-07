@@ -112,6 +112,7 @@ pub(super) fn report_changed_guest_arrival_failures(
 pub(crate) struct GuestArrivalParams<'w, 's> {
     clock: Res<'w, ZooClock>,
     fame: Res<'w, Fame>,
+    archives: Option<Res<'w, openzt2_game_assets::asset_source::AssetArchives>>,
     admission: Res<'w, AdmissionPrice>,
     admissions_open: Res<'w, ZooAdmissionsOpen>,
     definitions: Res<'w, Assets<WorldDefinitionAsset>>,
@@ -144,6 +145,7 @@ pub(crate) fn spawn_arriving_guests(params: GuestArrivalParams) {
     let GuestArrivalParams {
         clock,
         fame,
+        archives,
         admission,
         admissions_open,
         definitions,
@@ -171,7 +173,8 @@ pub(crate) fn spawn_arriving_guests(params: GuestArrivalParams) {
     let Some(definitions) = active_definitions.get(&definitions) else {
         return;
     };
-    let Some(current_fame_percent) = fame.current_percent else {
+    let classic = archives.as_ref().is_some_and(|archives| archives.is_classic_edition());
+    let Some(current_fame_percent) = guest_arrival_fame_percent(&fame, classic) else {
         return;
     };
     if definitions.has_pending_assets() {
@@ -452,5 +455,31 @@ pub(crate) fn initialize_spawned_guests(
         if let Some(name) = name {
             entity_commands.insert(name);
         }
+    }
+}
+
+
+/// Classic starting zoos may provide a half-star rating without an exact
+/// percentage. Use the known lower bound for arrival decisions only; do not
+/// write an invented historical maximum or replace the progression policy.
+fn guest_arrival_fame_percent(fame: &Fame, classic: bool) -> Option<f32> {
+    fame.current_percent.or_else(|| {
+        classic.then(|| f32::from(fame.half_stars.min(10)) * 10.0)
+    })
+}
+
+#[cfg(test)]
+mod classic_fame_tests {
+    use super::*;
+
+    #[test]
+    fn classic_can_use_half_star_lower_bound_until_exact_fame_is_available() {
+        let mut fame = Fame { half_stars: 1, ..Fame::default() };
+        assert_eq!(guest_arrival_fame_percent(&fame, true), Some(10.0));
+        assert_eq!(guest_arrival_fame_percent(&fame, false), None);
+        assert_eq!(fame.maximum_percent_reached, None);
+        fame.current_percent = Some(17.25);
+        assert_eq!(guest_arrival_fame_percent(&fame, true), Some(17.25));
+        assert_eq!(guest_arrival_fame_percent(&fame, false), Some(17.25));
     }
 }
