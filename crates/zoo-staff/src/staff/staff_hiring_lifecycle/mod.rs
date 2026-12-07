@@ -66,16 +66,20 @@ pub(crate) fn request_staff_hiring(
             continue;
         }
         let Some(role) = catalogue.find_staff(request.role) else {
+            warn!(role = ?request.role, "staff hire rejected: missing role definition");
             continue;
         };
         let Some(object) = catalogue.find_object(role.object) else {
+            warn!(role = ?request.role, object = ?role.object, "staff hire rejected: missing object definition");
             continue;
         };
         let Some(prefab) = catalogue.scene(object.prefab) else {
+            warn!(role = ?request.role, prefab = ?object.prefab, "staff hire rejected: missing prefab scene");
             continue;
         };
         let price = Money(object.price_cents);
         if price.0 <= 0 {
+            warn!(role = ?request.role, price_cents = price.0, "staff hire rejected: nonpositive hire cost");
             continue;
         }
         let operation = commands
@@ -145,13 +149,18 @@ pub(crate) fn spawn_paid_staff_hires_from_ready_prefabs(
     };
     for (operation, request, prefab_handle, member, identity) in &pending {
         let Some(role) = catalogue.find_staff(request.role) else {
+            warn!(?operation, role = ?request.role, "paid staff hire could not complete: role definition disappeared");
             commands.entity(operation).despawn();
             continue;
         };
         let Some(PaidStaffHireIdentity(id)) = identity else {
-            let Ok(id) = ids.allocate(member.root) else {
-                commands.entity(operation).despawn();
-                continue;
+            let id = match ids.allocate(member.root) {
+                Ok(id) => id,
+                Err(reason) => {
+                    warn!(?operation, role = ?request.role, ?reason, "paid staff hire could not allocate identity");
+                    commands.entity(operation).despawn();
+                    continue;
+                }
             };
             let mut operation_commands = commands.entity(operation);
             operation_commands.insert(PaidStaffHireIdentity(id));
@@ -227,10 +236,11 @@ pub(crate) fn spawn_paid_staff_hires_from_ready_prefabs(
 pub(crate) fn discard_rejected_staff_hires(
     mut commands: Commands,
     mut rejected: MessageReader<TransactionRejected>,
-    pending: Query<(), With<PendingStaffHire>>,
+    pending: Query<&PendingStaffHire>,
 ) {
     for result in rejected.read() {
-        if pending.get(result.operation).is_ok() {
+        if let Ok(hire) = pending.get(result.operation) {
+            warn!(role = ?hire.role, reason = ?result.reason, amount_cents = result.amount.0, "staff hire payment rejected");
             commands.entity(result.operation).despawn();
         }
     }
