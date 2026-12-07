@@ -1,15 +1,5 @@
 name: Native builds
 on:
-  workflow_call:
-    inputs:
-      target:
-        description: Release target to build
-        required: true
-        type: string
-      classic_check:
-        description: Compile first-party tests before packaging
-        default: false
-        type: boolean
   workflow_dispatch:
     inputs:
       target:
@@ -17,7 +7,7 @@ on:
         default: all
         type: string
   push:
-    branches: [dev]
+    branches: [dev, classic-base-game-support]
     tags: ['v[0-9]*']
   pull_request:
     branches: [dev]
@@ -25,7 +15,7 @@ on:
     - cron: '0 16 * * *'
 
 concurrency:
-  group: native-builds-${{ github.ref }}-${{ inputs.target || 'all' }}
+  group: native-builds-${{ github.ref }}-${{ github.ref_name == 'classic-base-game-support' && github.event_name == 'push' && !contains(github.event.head_commit.message, '[classic-ci]') && github.sha || inputs.target || 'all' }}
   cancel-in-progress: ${{ github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' }}
 
 permissions:
@@ -33,6 +23,7 @@ permissions:
 
 jobs:
   targets:
+    if: github.ref_name != 'classic-base-game-support' || github.event_name != 'push' || (github.repository == 'kurepasu0731/openzt2' && contains(github.event.head_commit.message, '[classic-ci]'))
     runs-on: ubuntu-24.04
     outputs:
       build: ${{ steps.development.outputs.build }}
@@ -61,7 +52,7 @@ jobs:
         with:
           python-version: '3.13'
       - id: targets
-        run: python3 tools/release/release_targets.py matrix --target '${{ inputs.target || 'all' }}'
+        run: python3 tools/release/release_targets.py matrix --target '${{ github.ref_name == 'classic-base-game-support' && github.event_name == 'push' && 'windows-amd64' || inputs.target || 'all' }}'
 
   announce:
     needs: targets
@@ -256,7 +247,7 @@ jobs:
             if (-not $changes.ContainsKey($name)) { throw "Missing release environment variable: $name" }
             [Environment]::SetEnvironmentVariable($name, $changes[$name], 'Process')
           }
-          if ('${{ inputs.classic_check }}' -eq 'true' -and $env:GITHUB_REF -eq 'refs/heads/classic-base-game-support' -and '${{ matrix.id }}' -eq 'windows-amd64') {
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/classic-base-game-support' -and '${{ matrix.id }}' -eq 'windows-amd64') {
             cargo check --locked --release --target '${{ matrix.rust_target }}' --tests -p openzt2_game_assets -p openzt2_visitors -p openzt2_animals -p openzt2_zoo_staff
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
