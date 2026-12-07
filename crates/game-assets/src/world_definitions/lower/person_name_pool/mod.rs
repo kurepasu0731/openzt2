@@ -15,8 +15,8 @@ pub(super) fn bind_person_names(
         .nth(1)
         .unwrap_or("original")
         .to_ascii_lowercase();
-    // Only the English name pools are loaded.
-    if locale_name != "1033" {
+    // The asset index selects the preferred classic locale before loading.
+    if !matches!(locale_name.as_str(), "1033" | "1041") {
         return Ok(());
     }
     let locale = id(&locale_name);
