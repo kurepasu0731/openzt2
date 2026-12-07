@@ -251,7 +251,7 @@ jobs:
             cargo check --locked --release --target '${{ matrix.rust_target }}' --tests -p openzt2_game_assets -p openzt2_visitors -p openzt2_animals -p openzt2_zoo_staff
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             # Run focused synthetic tests, which require no original game assets.
-            foreach ($filter in @('classic_guest_policy_tests', 'species_precedence_tests', 'classic_adoption_tests')) {
+            foreach ($filter in @('classic_guest_policy_tests', 'species_precedence_tests', 'classic_adoption_tests', 'saved_context_catalogue_tests', 'saved_context_normalization_tests', 'direct_and_wrapped_saved_contexts_produce_the_same_map_metadata')) {
               cargo test --locked --release --target '${{ matrix.rust_target }}' -p openzt2_game_assets --lib $filter
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             }
