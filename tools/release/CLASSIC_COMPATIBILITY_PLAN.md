@@ -1,0 +1,44 @@
+# Classic compatibility development plan
+
+Goal: run the legally installed Japanese 2004 base game in OpenZT2 on modern Windows, with the core zoo-building, management, animal simulation and save/load loop. Do not optimize for commit count.
+
+## Current working constraints
+
+- Do not initiate builds, workflow dispatches, or compiled tests until the owner requests them. Use ordinary commit messages with [skip ci]; the classic native workflow is opt-in.
+- Preserve original game archives and saves. Do not commit original proprietary asset contents or user paths.
+- Prefer independently reviewable changes with regression coverage in the same commit. Register relevant filters in classic_regressions.py for eventual verification.
+- Treat prior successful CI as evidence only for its exact revision. Static review is not a passing test.
+- Avoid speculative asset substitutions or silently discarding unsupported saved state. Preserve UC and mod behavior; scope classic-only changes when appropriate.
+
+## Baseline
+
+- Last successful Windows CI known on 2026-12-08: 1307185204175a326d8353647fab4ecc5a9a9c58 (run 48015587294).
+- Seven subsequent commits through b377c6a61c5307811121b170ac381db47f023dbd are unbuilt: script/model reference resolution and original save catalogue handling.
+- Earlier observed issues already have candidate fixes: legacy XML syntax, missing expansion cursor modes, child-form placement dimensions, archive aliases/cache. They still need in-game confirmation.
+- Input evidence: owner's original Japanese base-game asset inventory and extracted text definitions, and prior runtime log; no redistribution.
+
+## Prioritized work
+
+| Area | State | Next evidence / work |
+| --- | --- | --- |
+| Asset resolution and XML | In progress | Audit exact-path versus basename precedence, loose files, known missing references, parser edge cases. Review existing substitutions against actual inventory. |
+| Original saved games | In progress | Review clock, finance, status and catalogue validation. Do not invent actor continuation fields: original actor-rich saves are needed before implementing them. |
+| Animal simulation | Review pending | Compare authored behavior conditions, needs, species/sex/age and resource consumption with supported runtime paths. |
+| Guests/staff | Review pending | Check job selection, service and navigation state, cleanup, admission and transactions against definitions. |
+| Building/terrain/economy | Review pending | Inspect placement validation, gate/path topology, rollback and monthly accounting. |
+| Scenarios/tutorial | Review pending | Map authored Lua functions and bindings to implemented APIs, avoid assuming an unsupported function's semantics. |
+| Japanese UI/media | Review pending | Check language fallback, encodings, reference gaps. Rendering/audio fidelity requires runtime testing. |
+| Cross-edition regression review | Review pending | Review changes for UC/mod compatibility, record exact test filters and remaining assumptions. |
+
+## Validation backlog (no builds yet)
+
+1. Review all changes since the baseline and run registered regression filters in a requested Windows build.
+2. Launch Japanese base game, load menu and a freeform map; inspect missing required assets and errors.
+3. Place paths, fences/gates and facilities; adopt animals; run time; check keeper/guest work and finances.
+4. Save/reload an OpenZT2 zoo, including animals and active simulation; compare state. Test original save import only with supported data, retaining original files.
+5. Check tutorials/campaigns, Japanese text, cursor, audio and terrain/asset rendering. Validate proposed visual substitutions or revert them if incorrect.
+6. Verify UC/mod regressions separately where data is available.
+
+## Stopping rule
+
+Continue with evidence-supported, bounded changes while tool access and context allow. Record unresolved blockers and review checkpoints. Stop when only runtime validation or missing evidence remains, or when execution limits require a handoff. No artificial commit quota.
