@@ -42,3 +42,14 @@ Goal: run the legally installed Japanese 2004 base game in OpenZT2 on modern Win
 ## Stopping rule
 
 Continue with evidence-supported, bounded changes while tool access and context allow. Record unresolved blockers and review checkpoints. Stop when only runtime validation or missing evidence remains, or when execution limits require a handoff. No artificial commit quota.
+
+## Review checkpoint — 2026-12-08
+
+- Rechecked the original inventory for staff/jungle gate posts, shared crate icon and recyclables icon. The previously selected replacement paths exist; visual equivalence remains unverified. No additional speculative substitutions.
+- Strict XML parser scan of the supplied extracted XML-like definitions found four error classes: unbound prefix in feedback, unquoted fence attribute, adjacent rock attributes and raw less-than in hotkeys. Existing repair tests cover these patterns; no claim of compiled test success.
+- a22f1ff / e708b98: exact installation-root files now outrank archive basename aliases, including previously cached alias bytes. Exact archive paths still outrank loose duplicates. Regression registered.
+- 80eeeaaf: bounded entity scan avoids quadratic searching on consecutive raw ampersands. Existing XML filter includes added text-preservation regression.
+- b44abee: saved/world.zt2 no longer silently merges repeated roots or trims trailing corruption. Existing XML filter includes added rejection regression. Need a real original save to check compatibility with intentional trailing bytes.
+- 1203660: prevent negative active-visitor counts and backward month updates in finance history; regression registered.
+- Next: continue static review of finance and saved clock/status, then animal behavior/guest/staff authored definitions. Actor-rich original saves remain unavailable; defer actor-state import rather than invent fields. Revisit exact/loose lookup precedence in higher-level resolvers and optional missing visuals if supported by evidence.
+- All checkpoint changes are unbuilt and use skip-ci commits.
