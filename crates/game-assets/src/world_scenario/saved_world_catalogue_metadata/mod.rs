@@ -75,6 +75,12 @@ pub fn read_saved_world_display_name(bytes: &[u8]) -> io::Result<String> {
                 depth = depth.checked_sub(1)
                     .ok_or_else(|| invalid("saved zoo nesting underflow"))?;
             }
+            Event::Text(text) if depth == 0 && text.as_ref().iter().any(|byte| !byte.is_ascii_whitespace()) => {
+                return Err(invalid("saved zoo contains text outside its root record"));
+            }
+            Event::CData(_) if depth == 0 => {
+                return Err(invalid("saved zoo contains CDATA outside its root record"));
+            }
             Event::Eof => {
                 if depth != 0 {
                     return Err(invalid("saved zoo contains unclosed records"));
@@ -127,6 +133,10 @@ mod saved_context_catalogue_tests {
             r#"<saveRoot><BFContext><ZTStatus zooName="first"/></BFContext><BFContext/></saveRoot>"#,
             r#"<BFContext><ZTStatus zooName="first"/><ZTStatus zooName="second"/></BFContext>"#,
             r#"<BFContext><ZTStatus zooName="first"/><Unclosed>"#,
+            r#"<BFContext><ZTStatus zooName="first"/></BFContext><BFContext><ZTStatus zooName="second"/></BFContext>"#,
+            r#"<BFContext><ZTStatus zooName="first"/></BFContext>trailing corruption"#,
+            r#"<BFContext><ZTStatus zooName="first"/></BFContext><unfinished"#,
+            r#"<BFContext><ZTStatus zooName="first"/></BFContext><![CDATA[trailing]]>"#,
             r#"<BFContext><ZTStatus zooName="   "/></BFContext>"#,
             r#"<saveRoot><BFContext/><Unrelated><ZTStatus zooName="wrong"/></Unrelated></saveRoot>"#,
         ] {
