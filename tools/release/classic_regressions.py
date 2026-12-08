@@ -25,6 +25,8 @@ FILTERS = {
         "classic_model_alias_tests",
         "classic_observed_model_aliases_preserve_exact_winners",
         "classic_crocodile_egg_icon_alias_uses_exact_existing_texture",
+        "classic_crate_icons_use_shared_original_icon",
+        "classic_jungle_gate_post_uses_matching_tall_fence",
         "classic_missing_audio_variants_preserve_exact_winners",
         "classic_missing_wetland_cue_tests",
         "classic_image_path_spacing_tests",
