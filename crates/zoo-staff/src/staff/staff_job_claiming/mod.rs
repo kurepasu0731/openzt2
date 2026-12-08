@@ -12,7 +12,7 @@ use openzt2_zoo_state::locomotion::locomotion_types::SpatialCell;
 use openzt2_zoo_state::locomotion::locomotion_types::SpatialGrid;
 use openzt2_zoo_state::maintenance::maintenance_types::FacilityContainedWaste;
 use openzt2_zoo_state::terrain::dry_surface_eligibility::DrySurfaceEligibility;
-use openzt2_world_state::world_spawn::world_membership_types::DefinitionId;
+use openzt2_world_state::world_spawn::world_membership_types::{DefinitionId, WorldMember};
 use openzt2_zoo_state::animal_behavior::behavior_target_retry_delays::BehaviorTargetRetryDelays;
 
 use super::{
@@ -64,6 +64,7 @@ pub(crate) fn claim_highest_ranked_compatible_jobs_for_available_staff(
         ),
     >,
     jobs: Query<(Entity, &StaffJob, Option<&UnsuccessfulStaffJobCandidates>), Without<JobClaim>>,
+    world_members: Query<&WorldMember>,
     targets: Query<(
         &GlobalTransform,
         Option<&ChildOf>,
@@ -93,6 +94,14 @@ pub(crate) fn claim_highest_ranked_compatible_jobs_for_available_staff(
     for (job_entity, job, unsuccessful) in &jobs {
         // Token-less requests cannot select an authored behavior task.
         if job.token.is_none() {
+            continue;
+        }
+        let (Ok(job_world), Ok(target_world)) =
+            (world_members.get(job_entity), world_members.get(job.target))
+        else {
+            continue;
+        };
+        if job_world.root != target_world.root {
             continue;
         }
         let Ok((
@@ -157,6 +166,10 @@ pub(crate) fn claim_highest_ranked_compatible_jobs_for_available_staff(
         // Keep the whole nearest compatible ring. The former row-major search
         // stopped after the first compatible row, biasing that row's candidates.
         for &candidate_entity in available_staff.iter() {
+            // Spatial proximity does not establish membership in the same zoo.
+            if !world_members.get(candidate_entity).is_ok_and(|world| world.root == job_world.root) {
+                continue;
+            }
             if target_retry_delays
                 .get(candidate_entity)
                 .is_ok_and(|delays| delays.rejects(job.target))
