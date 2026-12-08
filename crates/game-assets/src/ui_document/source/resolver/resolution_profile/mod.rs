@@ -152,6 +152,30 @@ impl SelectedUiSourceResolutionProfile {
         profile
     }
 
+    /// One source file can own several labeled UI roles. The original
+    /// challenge document has ordinary offers, result dialogs and tutorials,
+    /// but not the expansion's instant-offer layout. Its absence must not
+    /// prevent the other roles from loading.
+    pub(in crate::ui_document::source) fn prune_absent_classic_ui_roles(
+        &mut self,
+        sources: &[crate::source_document::ordered_source_document_types::OrderedSourceDocument],
+    ) {
+        if !self.classic_edition || !self.role_paths.iter().any(|(role, _)| *role == UiDocumentRole::InstantChallengeOffer) {
+            return;
+        }
+        fn has_named_surface(node: &crate::source_document::ordered_source_document_types::OrderedSourceDocumentNode, name: &str) -> bool {
+            node.attribute_named_any(&["name"]).is_some_and(|value| value.eq_ignore_ascii_case(name))
+                || node.element_children().any(|child| has_named_surface(child, name))
+        }
+        let Some(document) = sources.iter().rev().find(|source| source.path.key() == "ui/layout/challenge.xml") else {
+            return;
+        };
+        if !has_named_surface(&document.root, "instant challenge layout") {
+            self.role_paths.retain(|(role, _)| *role != UiDocumentRole::InstantChallengeOffer);
+            self.role_surfaces.retain(|(role, _)| *role != UiDocumentRole::InstantChallengeOffer);
+        }
+    }
+
     pub(in crate::ui_document::source) fn supporting_source_paths(&self) -> BTreeSet<String> {
         if self.role_paths.is_empty() {
             return BTreeSet::new();
@@ -175,5 +199,30 @@ impl SelectedUiSourceResolutionProfile {
             )
             .chain(["ztapp4.xml".to_owned()])
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod classic_challenge_role_tests {
+    use super::*;
+    use crate::source_document::{blue_fang_source_document_parsing::parse_blue_fang_source_document, path::AssetPath};
+
+    #[test]
+    fn absent_instant_offer_does_not_remove_classic_challenge_roles() {
+        let path = "ui/layout/challenge.xml";
+        for (classic, extra, expect_instant) in [
+            (true, "", false),
+            (false, "", true),
+            (true, r#"<UILayout name="instant challenge layout"/>"#, true),
+        ] {
+            let xml = format!(r#"<UILayout><children><UILayout name="challenge layout"/>{extra}</children></UILayout>"#);
+            let doc = parse_blue_fang_source_document(AssetPath::new(path), xml.as_bytes()).unwrap();
+            let mut profile = SelectedUiSourceResolutionProfile::for_primary_source_path(path);
+            profile.classic_edition = classic;
+            profile.prune_absent_classic_ui_roles(&[doc]);
+            assert!(profile.role_paths.iter().any(|(role, _)| *role == UiDocumentRole::ChallengeOffer));
+            assert!(profile.role_paths.iter().any(|(role, _)| *role == UiDocumentRole::ScenarioWin));
+            assert_eq!(profile.role_paths.iter().any(|(role, _)| *role == UiDocumentRole::InstantChallengeOffer), expect_instant);
+        }
     }
 }
