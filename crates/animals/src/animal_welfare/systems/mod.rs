@@ -36,6 +36,14 @@ fn need_rank(kind: &NeedKind) -> Option<usize> {
     })
 }
 
+fn sample_initial_need(random: &mut DeterministicRng, need: &SpeciesNeed) -> i32 {
+    let minimum = need.initial_wellness_permille_range[0].min(1000);
+    let maximum = need.initial_wellness_permille_range[1].min(1000).max(minimum);
+    let width = u32::from(maximum - minimum) + 1;
+    let sampled = minimum + random.range_u32(width).unwrap_or_default() as u16;
+    i32::from(sampled) * Q16_ONE
+}
+
 fn species_reproduction_need<'a>(
     index: &'a SpeciesAssets,
     assets: &'a Assets<SpeciesAsset>,
@@ -119,13 +127,7 @@ pub(crate) fn initialize_animal_needs(
         reported_incomplete_species.remove(&species.species);
         let mut random =
             DeterministicRng::from_entity(*zoo_seed, *persistent_id, RngDomain::AnimalNeeds);
-        let mut sample = |need: &SpeciesNeed| {
-            let minimum = need.initial_wellness_permille_range[0];
-            let maximum = need.initial_wellness_permille_range[1].max(minimum);
-            let width = u32::from(maximum - minimum) + 1;
-            let sampled = minimum + random.range_u32(width).unwrap_or_default() as u16;
-            i32::from(sampled) * Q16_ONE
-        };
+        let mut sample = |need: &SpeciesNeed| sample_initial_need(&mut random, need);
         let mut initial = needs.map(&mut sample);
         // Sampled after the welfare needs so their streams stay as they were.
         let reproduction_row = species_reproduction_need(&index, &assets, species);
@@ -430,8 +432,8 @@ pub(crate) fn initialize_missing_reproduction_needs(
     zoo_seed: Res<ZooSeed>,
     assets: Res<Assets<SpeciesAsset>>,
     index: Res<SpeciesAssets>,
-    animals: Query<
-        (Entity, &PersistentId, &SpeciesHandle),
+    mut animals: Query<
+        (Entity, &PersistentId, &SpeciesHandle, &mut NeedTriggerState),
         (
             With<Animal>,
             With<AnimalWelfare>,
@@ -440,21 +442,26 @@ pub(crate) fn initialize_missing_reproduction_needs(
         ),
     >,
 ) {
-    for (entity, persistent_id, species) in &animals {
-        let Some(need) = species_reproduction_need(&index, &assets, species) else {
+    for (entity, persistent_id, species, mut triggers) in &mut animals {
+        let (Some(need), Some(needs)) = (
+            species_reproduction_need(&index, &assets, species),
+            species_needs(&index, &assets, species),
+        ) else {
             continue;
         };
         let mut random =
             DeterministicRng::from_entity(*zoo_seed, *persistent_id, RngDomain::AnimalNeeds);
-        let minimum = need.initial_wellness_permille_range[0];
-        let maximum = need.initial_wellness_permille_range[1].max(minimum);
-        let sampled = minimum
-            + random
-                .range_u32(u32::from(maximum - minimum) + 1)
-                .unwrap_or_default() as u16;
-        commands
-            .entity(entity)
-            .insert(ReproductionNeed(i32::from(sampled) * Q16_ONE));
+        // Match the initial spawn's draw order, including variable-width
+        // rejection sampling. Do not change the saved welfare values.
+        for welfare in needs {
+            let _ = sample_initial_need(&mut random, welfare);
+        }
+        let value = sample_initial_need(&mut random, need);
+        // The absent component cannot have a meaningful previous trigger.
+        triggers.0 &= !(1_u16 << REPRODUCTION_TRIGGER_INDEX);
+        triggers.observe(REPRODUCTION_TRIGGER_INDEX, value,
+            need.trigger_wellness_threshold, need.cessation_wellness_threshold);
+        commands.entity(entity).insert(ReproductionNeed(value));
     }
 }
 
