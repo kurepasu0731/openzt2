@@ -544,3 +544,31 @@ fn classic_staff_job_releases_cross_world_claim_but_preserves_live_request() {
     app.update();
     assert!(app.world().get_entity(job).is_err());
 }
+
+#[test]
+fn classic_stale_staff_job_does_not_block_a_current_world_request() {
+    let mut app = App::new();
+    let root = app.world_mut().spawn_empty().id();
+    let other = app.world_mut().spawn_empty().id();
+    let target = app.world_mut().spawn(WorldMember { root }).id();
+    let stale = app.world_mut().spawn((
+        WorldMember { root: other },
+        StaffJob { kind: StaffJobKind::EmptyBin, target, urgency: 1, token: None },
+    )).id();
+    app.insert_resource(PersistentIdAllocator::new(root))
+        .add_message::<StaffJobRequest>()
+        .add_systems(Update, create_or_raise_priority_of_requested_staff_jobs);
+    for urgency in [20, 50] {
+        app.world_mut().write_message(StaffJobRequest {
+            kind: StaffJobKind::EmptyBin, target, urgency, token: None,
+        });
+        app.update();
+    }
+    assert_eq!(app.world().get::<StaffJob>(stale).unwrap().urgency, 1);
+    let world = app.world_mut();
+    let mut jobs = world.query::<(&StaffJob, &WorldMember)>();
+    let current: Vec<_> = jobs.iter(world)
+        .filter(|(_, member)| member.root == root)
+        .map(|(job, _)| job.urgency).collect();
+    assert_eq!(current, vec![50]);
+}

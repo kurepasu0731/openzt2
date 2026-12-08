@@ -28,6 +28,7 @@ pub(crate) fn create_or_raise_priority_of_requested_staff_jobs(
     mut persistent_identifiers: ResMut<PersistentIdAllocator>,
     mut batched_request_maximums: Local<Vec<BatchedStaffJobRequest>>,
     mut batched_request_indices: Local<HashMap<(u8, Entity, Option<AssetId>), usize>>,
+    mut existing_jobs: Local<HashMap<(u8, Entity, Option<AssetId>), Entity>>,
 ) {
     // Requests within one message batch coalesce per (kind, target, token)
     // before any job spawns, keeping first-seen message order so newly
@@ -57,6 +58,23 @@ pub(crate) fn create_or_raise_priority_of_requested_staff_jobs(
             }
         }
     }
+    existing_jobs.clear();
+    if batched_request_maximums.is_empty() {
+        return;
+    }
+    // Build a single index of valid live requests. A stale request from
+    // another world must not suppress a replacement for the current target.
+    for (entity, job, _) in &jobs {
+        let (Ok(job_world), Ok(target_world)) =
+            (members.get(entity), members.get(job.target))
+        else {
+            continue;
+        };
+        if job_world.root != target_world.root {
+            continue;
+        }
+        existing_jobs.entry((job.kind as u8, job.target, job.token)).or_insert(entity);
+    }
     for batched_request in batched_request_maximums.drain(..) {
         let BatchedStaffJobRequest {
             kind,
@@ -64,9 +82,9 @@ pub(crate) fn create_or_raise_priority_of_requested_staff_jobs(
             token,
             urgency,
         } = batched_request;
-        if let Some((job_entity, job, claim)) = jobs
-            .iter()
-            .find(|(_, job, _)| job.kind == kind && job.target == target && job.token == token)
+        if let Some((job_entity, job, claim)) = existing_jobs
+            .get(&(kind as u8, target, token))
+            .and_then(|entity| jobs.get(*entity).ok())
         {
             if claim.is_none() && urgency > job.urgency {
                 commands
