@@ -56,6 +56,9 @@ FILTERS = {
     "z2f": (
         "classic_truncated_xml_tests",
         "classic_observed_xml_syntax_tests",
+        "classic_reference_resolution_prefers_concrete_paths_over_global_aliases",
+        "blue_fang_renderer_model_prefers_bfb_and_retains_nif_fallback",
+        "unresolved_qualified_source_reference_uses_its_unique_basename",
         "classic_utf16_xml_tests",
     ),
     "openzt2_ui": (
