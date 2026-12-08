@@ -610,6 +610,22 @@ adjustment_system!(
     NeedKind::Bathroom
 );
 
+fn apply_absolute_need(
+    value: &mut i32,
+    triggers: &mut NeedTriggerState,
+    rank: usize,
+    need: &SpeciesNeed,
+    requested: i32,
+) -> Option<u16> {
+    let old = *value;
+    let next = requested.clamp(0, MAX_NEED_Q16);
+    *value = next;
+    triggers.observe(rank, next, need.trigger_wellness_threshold, need.cessation_wellness_threshold);
+    animal_need_crossed_authored_threshold(old, next,
+        need.trigger_wellness_threshold, need.cessation_wellness_threshold)
+        .then(|| convert_animal_need_q16_to_permille(next))
+}
+
 pub(super) fn set_animal_need(
     mut messages: MessageReader<SetAnimalNeed>,
     assets: Res<Assets<SpeciesAsset>>,
@@ -664,15 +680,11 @@ pub(super) fn set_animal_need(
             ) else {
                 continue;
             };
-            let old = value.0;
-            let next = message.value_q16.clamp(0, MAX_NEED_Q16);
-            value.0 = next;
-            triggers.observe(REPRODUCTION_TRIGGER_INDEX, next,
-                need.trigger_wellness_threshold, need.cessation_wellness_threshold);
-            if animal_need_crossed_authored_threshold(old, next,
-                need.trigger_wellness_threshold, need.cessation_wellness_threshold) {
+            if let Some(value) = apply_absolute_need(
+                &mut value.0, &mut triggers, REPRODUCTION_TRIGGER_INDEX, need, message.value_q16,
+            ) {
                 changed.write(NeedChanged { animal: message.animal,
-                    need: NeedKind::Reproduction, value: convert_animal_need_q16_to_permille(next) });
+                    need: NeedKind::Reproduction, value });
             }
             continue;
         }
@@ -693,25 +705,13 @@ pub(super) fn set_animal_need(
             NeedKind::Bathroom => (10, &mut bathroom.0),
             NeedKind::Reproduction => unreachable!("handled above"),
         };
-        let old = *value;
-        let next = message.value_q16.clamp(0, MAX_NEED_Q16);
-        *value = next;
-        triggers.observe(
-            index,
-            next,
-            needs[index].trigger_wellness_threshold,
-            needs[index].cessation_wellness_threshold,
-        );
-        if animal_need_crossed_authored_threshold(
-            old,
-            next,
-            needs[index].trigger_wellness_threshold,
-            needs[index].cessation_wellness_threshold,
+        if let Some(value) = apply_absolute_need(
+            value, &mut triggers, index, needs[index], message.value_q16,
         ) {
             changed.write(NeedChanged {
                 animal: message.animal,
                 need: message.need,
-                value: convert_animal_need_q16_to_permille(next),
+                value,
             });
         }
     }
@@ -836,5 +836,54 @@ mod incomplete_welfare_diagnostic_tests {
         assert!(missing.contains(&NeedKind::Thirst));
         assert!(!missing.contains(&NeedKind::Hunger));
         assert!(!missing.contains(&NeedKind::Reproduction));
+    }
+}
+
+#[cfg(test)]
+mod classic_need_initialization_tests {
+    use super::*;
+
+    fn reproduction_need(range: [u16; 2]) -> SpeciesNeed {
+        SpeciesNeed {
+            kind: NeedKind::Reproduction,
+            initial_wellness_permille_range: range,
+            wellness_adjustment_per_update_q16: 0,
+            cessation_wellness_threshold: Some(700),
+            trigger_wellness_threshold: Some(200),
+            critical_wellness_threshold: None,
+            display_wellness_threshold: None,
+            pressing_wellness_threshold: None,
+            advanced: false,
+            preferences: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn successive_absolute_need_updates_keep_the_last_value_and_trigger() {
+        let need = reproduction_need([400, 600]);
+        let mut value = 500 * Q16_ONE;
+        let mut triggers = NeedTriggerState(1);
+        let rank = REPRODUCTION_TRIGGER_INDEX;
+        assert_eq!(apply_absolute_need(&mut value, &mut triggers, rank, &need, 100 * Q16_ONE), Some(100));
+        assert_eq!(triggers.0, 1 | (1 << rank));
+        assert_eq!(apply_absolute_need(&mut value, &mut triggers, rank, &need, 800 * Q16_ONE), Some(800));
+        assert_eq!(value, 800 * Q16_ONE);
+        assert_eq!(triggers.0, 1);
+        assert_eq!(apply_absolute_need(&mut value, &mut triggers, rank, &need, i32::MAX), None);
+        assert_eq!(value, MAX_NEED_Q16);
+    }
+
+    #[test]
+    fn initial_need_sampling_is_deterministic_and_bounded() {
+        let mut first = DeterministicRng::from_raw([42, 55]);
+        let mut second = first;
+        for range in [[400, 600], [0, 1000], [65535, 65535], [900, 100]] {
+            let need = reproduction_need(range);
+            let a = sample_initial_need(&mut first, &need);
+            let b = sample_initial_need(&mut second, &need);
+            assert_eq!(a, b);
+            assert!((0..=MAX_NEED_Q16).contains(&a));
+        }
+        assert_eq!(first, second);
     }
 }
