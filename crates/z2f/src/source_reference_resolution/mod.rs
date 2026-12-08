@@ -68,26 +68,34 @@ impl ArchiveSet {
         // Mods may also name glTF models directly.
         const NETIMMERSE_FIRST_EXTENSIONS: [&str; 4] = ["nif", "bfb", "glb", "gltf"];
         const BLUE_FANG_BFB_FIRST_EXTENSIONS: [&str; 4] = ["bfb", "nif", "glb", "gltf"];
-        if prefer_blue_fang_bfb {
-            let bfb_path = Path::new(reference.trim()).with_extension("bfb");
-            if let Some(winner) = bfb_path.to_str().and_then(|reference| {
-                self.resolve_reference(from, reference, &BLUE_FANG_BFB_FIRST_EXTENSIONS)
-            }) {
-                return Some(winner);
-            }
+        let preferred_bfb = prefer_blue_fang_bfb
+            .then(|| Path::new(reference.trim()).with_extension("bfb"));
+        if let Some(winner) = preferred_bfb.as_ref().and_then(|path| path.to_str()).and_then(|reference| {
+            self.resolve_reference_with_optional_basename_fallback(
+                from, reference, &BLUE_FANG_BFB_FIRST_EXTENSIONS, false,
+            )
+        }) {
+            return Some(winner);
         }
         let extensions = if prefer_blue_fang_bfb {
             &BLUE_FANG_BFB_FIRST_EXTENSIONS
         } else {
             &NETIMMERSE_FIRST_EXTENSIONS
         };
-        self.resolve_reference(from, reference, extensions)
-            .or_else(|| {
-                let path = Path::new(reference.trim());
-                path.extension()
-                    .and_then(|_| path.with_extension("").to_str().map(str::to_owned))
-                    .and_then(|stem| self.resolve_reference(from, &stem, extensions))
-            })
+        let stem = Path::new(reference.trim());
+        let stem = stem.extension().map(|_| stem.with_extension(""));
+        let resolve = |reference: &str, allow_basename_fallback| {
+            self.resolve_reference_with_optional_basename_fallback(
+                from, reference, extensions, allow_basename_fallback,
+            )
+        };
+        resolve(reference, false)
+            .or_else(|| stem.as_ref().and_then(|path| path.to_str()).and_then(|stem| resolve(stem, false)))
+            // Renderer preference is meaningful only within the same asset
+            // path before falling back to globally unique filenames.
+            .or_else(|| preferred_bfb.as_ref().and_then(|path| path.to_str()).and_then(|bfb| resolve(bfb, true)))
+            .or_else(|| resolve(reference, true))
+            .or_else(|| stem.as_ref().and_then(|path| path.to_str()).and_then(|stem| resolve(stem, true)))
     }
 
     /// Resolves model and material textures in their local directory tree
