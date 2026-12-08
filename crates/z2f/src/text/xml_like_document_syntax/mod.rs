@@ -7,8 +7,11 @@ pub fn repair_observed_blue_fang_xml_like_document_syntax(path: &Path, text: &st
         .extension()
         .and_then(|extension| extension.to_str())
         .unwrap_or_default();
+    let prefixes = collect_prefixes(text);
     let mut repaired = normalize_blue_fang_xml_like_markup(text);
-    if extension.eq_ignore_ascii_case("bfm") && repaired.starts_with("<?xml") {
+    if (extension.eq_ignore_ascii_case("bfm") || extension.eq_ignore_ascii_case("psys"))
+        && repaired.starts_with("<?xml")
+    {
         repaired = repaired
             .find("?>")
             .map(|end| repaired[end + 2..].to_owned())
@@ -21,6 +24,7 @@ pub fn repair_observed_blue_fang_xml_like_document_syntax(path: &Path, text: &st
     } else {
         repaired
     };
+    let repaired = inject_prefix_declarations(repaired, &prefixes);
     if roxmltree::Document::parse(&repaired).is_err() {
         merge_repeated_top_level_document_roots(repaired)
     } else {
@@ -39,7 +43,6 @@ const BFXML_PREFIX_NAMESPACE_BASE: &str = "urn:openzt2:bfxml-prefix:";
 /// duplicate attributes, doubled assignment signs, repeated top-level roots,
 /// and non-markup bytes trailing the final tag.
 fn normalize_blue_fang_xml_like_markup(text: &str) -> String {
-    let prefixes = collect_prefixes(text);
     let mut output = String::with_capacity(text.len());
     let mut cursor = 0;
     while cursor < text.len() {
@@ -63,7 +66,7 @@ fn normalize_blue_fang_xml_like_markup(text: &str) -> String {
             break;
         }
     }
-    trim_trailing_junk(inject_prefix_declarations(output, &prefixes))
+    trim_trailing_junk(output)
 }
 
 fn normalize_tag(text: &str, start: usize, output: &mut String) -> usize {
@@ -490,5 +493,21 @@ mod classic_observed_xml_syntax_tests {
         assert_eq!(document.root_element().attribute("caption"), Some("xmlns:bf=example"));
         assert_eq!(document.root_element().first_element_child().unwrap().tag_name().namespace(),
             Some("urn:openzt2:bfxml-prefix:bf"));
+    }
+
+    #[test]
+    fn wrapped_legacy_fragments_share_namespace_declarations() {
+        for extension in ["bfm", "psys"] {
+            let path = format!("sample.{extension}");
+            let repaired = repair_observed_blue_fang_xml_like_document_syntax(
+                Path::new(&path), r#"<?xml version="1.0"?><bf:first/><bf:second/>"#,
+            );
+            let document = roxmltree::Document::parse(&repaired).unwrap();
+            let children: Vec<_> = document.root_element().children().filter(|node| node.is_element()).collect();
+            assert_eq!(children.len(), 2);
+            for child in children {
+                assert_eq!(child.tag_name().namespace(), Some("urn:openzt2:bfxml-prefix:bf"));
+            }
+        }
     }
 }
