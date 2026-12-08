@@ -83,6 +83,12 @@ FILTERS = {
         "classic_guest_memory_capacity_tests",
         "classic_finance_history_rejects_backward_months_and_negative_visitors",
     ),
+    "openzt2_zoo_staff": (
+        "classic_staff_assignments_clear_cross_world_relationships_only",
+        "classic_staff_job_releases_cross_world_claim_but_preserves_live_request",
+        "deleted_assignment_relationships_are_cleared",
+        "missing_staff_releases_assignment_and_preserves_live_request",
+    ),
     "openzt2_visitors": (
         "guest_arrival_grid_tests",
         "guest_arrival_eligibility_tests",
@@ -94,8 +100,8 @@ FILTERS = {
         "entrance_displacement_follows_the_gate_and_stops_inside_the_map",
     ),
 }
-# The old cargo check also checked zoo-staff's unit-test target.
-COMPILE_ONLY = ("openzt2_zoo_staff",)
+# Staff's unit tests now include explicit classic regression filters.
+COMPILE_ONLY = ()
 RESULT = re.compile(r"test result: ok\. ([1-9][0-9]*) passed; 0 failed;")
 
 
