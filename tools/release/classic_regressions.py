@@ -92,6 +92,18 @@ FILTERS = {
         "distinct_tokens_and_tokenless_requests_dedupe_separately",
         "same_batch_jobs_spawn_in_first_seen_message_order",
     ),
+    "openzt2_construction": (
+        "classic_construction_history_tests",
+        "classic_construction_payment_result_tests",
+        "classic_domain_acknowledgements_cannot_precede_payment_authorization",
+        "multi_domain_commit_waits_for_every_expected_acknowledgement",
+        "partial_domain_failure_enters_typed_rollback",
+    ),
+    "openzt2_terrain": (
+        "classic_terrain_delta_bounds_tests",
+        "terrain_sample_rectangle_before_and_after_round_trip_is_exact",
+        "region_merge_undo_restores_the_same_source_entity_and_override",
+    ),
     "openzt2_economy": (
         "classic_service_cancellation_tests",
         "classic_service_payment_ownership_tests",

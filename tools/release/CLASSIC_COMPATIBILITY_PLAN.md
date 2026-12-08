@@ -111,3 +111,14 @@ Continue with evidence-supported, bounded changes while tool access and context 
 - Register gate and staff regression filters; the direct-despawn test is covered by the existing classic_service_cancellation_tests filter.
 - Still unresolved: exact finance counting of visitors refused entry versus admitted visitors, and facility inventory reconciliation after definition replacement. Admission/exit save-state schema and guest departure consumers require review before changes. No claim that all lifecycle paths are repaired.
 - Next: review guest departure accounting and then construction/terrain placement validation. Prioritize the classic map load/runtime path when runtime becomes available. No builds or compiled tests run.
+
+## Review checkpoint — construction state and terrain bounds
+
+- 935791b: ignore repeated history records for an already retained transaction, preserve redo branch, and validate undo cursor and expected transaction state. Added two regression tests.
+- 5c48026: accept domain acknowledgements only in the Applying/RollingBack phase matching their application. A stale acknowledgement before payment authorization cannot satisfy a pending domain. Added regression.
+- 4f944ee: construction payment result handling now checks purpose and current phase/application for both accepted and rejected transactions, deduplicates result operation IDs within the batch. Added stale and duplicate rejection regression. Same-purpose replays with a distinct live operation and settlement-side authorization still need review.
+- 84e14dd: validate terrain rectangles against both chunk axes before any sample or water writes, not merely their data lengths. Added valid/invalid rectangle regression.
+- Added construction and terrain regression filters for a future requested build.
+- Guest departure accounting still needs a reliable distinction between admitted guests and refused gate arrivals across snapshot restoration. Do not introduce a transient marker that silently changes accounting for existing saves.
+- Next: inspect topology and placement preparation/application, gate/path connectivity, and terrain live-edit rollback. Review how multiple deltas to the same chunk interact with deferred insertion, and how rejected rollback acknowledgements recover. Return to guest accounting once existing save-state contracts are understood.
+- All changes are uncompiled; no build or workflow dispatch requested.
