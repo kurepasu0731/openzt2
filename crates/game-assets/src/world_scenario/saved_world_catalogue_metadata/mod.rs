@@ -120,4 +120,23 @@ mod saved_context_catalogue_tests {
             assert!(read_saved_world_display_name(xml.as_bytes()).is_err(), "{xml}");
         }
     }
+
+    #[test]
+    fn catalogue_rejects_duplicate_and_truncated_save_records() {
+        for xml in [
+            r#"<saveRoot><BFContext><ZTStatus zooName="first"/></BFContext><BFContext/></saveRoot>"#,
+            r#"<BFContext><ZTStatus zooName="first"/><ZTStatus zooName="second"/></BFContext>"#,
+            r#"<BFContext><ZTStatus zooName="first"/><Unclosed>"#,
+            r#"<BFContext><ZTStatus zooName="   "/></BFContext>"#,
+            r#"<saveRoot><BFContext/><Unrelated><ZTStatus zooName="wrong"/></Unrelated></saveRoot>"#,
+        ] {
+            assert!(read_saved_world_display_name(xml.as_bytes()).is_err(), "{xml}");
+        }
+    }
+
+    #[test]
+    fn catalogue_preserves_name_of_valid_context_with_nested_status() {
+        let xml = r#"<saveRoot><BFContext><Other><ZTStatus zooName="wrong"/></Other><ZTStatus zooName="正しい動物園"/><Other/></BFContext></saveRoot>"#;
+        assert_eq!(read_saved_world_display_name(xml.as_bytes()).unwrap(), "正しい動物園");
+    }
 }
