@@ -32,8 +32,15 @@ class RegressionRunnerTests(unittest.TestCase):
 
     def test_preserves_all_existing_filter_groups(self):
         self.assertGreaterEqual(sum(map(len, runner.FILTERS.values())), 32)
-        self.assertEqual(len(runner.FILTERS), 8)
-        self.assertIn("openzt2_zoo_staff", runner.COMPILE_ONLY)
+        required = {
+            "openzt2_game_assets", "openzt2_animals", "openzt2_session", "z2f",
+            "openzt2_ui", "openzt2_information", "openzt2_zoo_state",
+            "openzt2_visitors", "openzt2_zoo_staff", "openzt2_economy",
+            "openzt2_construction", "openzt2_terrain",
+        }
+        self.assertTrue(required.issubset(runner.FILTERS))
+        self.assertTrue(all(runner.FILTERS[name] for name in required))
+        self.assertFalse(set(runner.FILTERS).intersection(runner.COMPILE_ONLY))
 
 
 if __name__ == "__main__":
