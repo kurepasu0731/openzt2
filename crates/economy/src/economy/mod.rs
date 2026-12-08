@@ -53,7 +53,8 @@ pub struct EconomyPlugin;
 
 impl Plugin for EconomyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<TransactionRequest>()
+        app.add_observer(service_cancellation::release_service_on_customer_despawn)
+            .add_message::<TransactionRequest>()
             .add_message::<TransactionCompleted>()
             .add_message::<TransactionRejected>()
             .add_message::<ScenarioEconomyCommand>()
