@@ -612,7 +612,15 @@ pub fn insert_authored_text_prototype(
         // The legacy physical row pitch can be shorter than the scaled
         // Japanese glyphs. Keep the minimum in logical canvas units, so it
         // scales with text and cannot be undone by physical row correction.
-        node.min_height = px(world_choice_minimum_row_height(row_height, style.font_px));
+        let presentation_key = if record.text_format == AssetId::default() {
+            AssetId(style.text_key.0)
+        } else {
+            AssetId(record.text_format.0)
+        };
+        let font_px = localization.find_localized_text_presentation(presentation_key)
+            .and_then(|presentation| presentation.font_size_pixels)
+            .unwrap_or(style.font_px);
+        node.min_height = px(world_choice_minimum_row_height(row_height, font_px));
     }
     commands.entity(entity).insert(node);
     if row_height > 0.0 {

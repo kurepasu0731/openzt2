@@ -30,6 +30,20 @@ impl<'a> LoadedLocalizationView<'a> {
         }
     }
 
+    /// Locale of the highest-precedence loaded catalogue containing actual
+    /// strings. English fallback entries must not change the active UI locale.
+    pub fn active_locale_identifier(&self) -> Option<&'a str> {
+        self.localization_precedence_index
+            .localization_asset_handles()
+            .iter()
+            .rev()
+            .filter_map(|handle| self.localization_assets.get(handle))
+            .map(|asset| &asset.localization_catalog)
+            .find(|catalogue| !catalogue.localization_entries.is_empty()
+                && !catalogue.locale_identifier.is_empty())
+            .map(|catalogue| catalogue.locale_identifier.as_str())
+    }
+
     pub fn find_plain_localized_text(&self, id: AssetId) -> Option<&'a str> {
         self.find_localization_asset_for_entry(id)?
             .localization_catalog

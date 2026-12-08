@@ -233,6 +233,7 @@ mod tests {
                 let view = index.borrow_loaded_localization_view(assets).unwrap();
                 assert_eq!(view.find_plain_localized_text(AssetId::from_key("mainmenu:profile_default")), Some("プレイヤー"));
                 assert_eq!(view.find_plain_localized_text(AssetId::from_key("test:fallback")), Some("Fallback"));
+                assert_eq!(view.active_locale_identifier(), Some("ja-JP"));
                 let mut date = String::new();
                 view.write_localized_month_and_year(1, 7, &mut date).unwrap();
                 assert_eq!(date, "07年1月");

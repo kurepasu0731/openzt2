@@ -361,6 +361,11 @@ pub(super) fn project_authored_node_visuals_into_bevy_presentation(
             text.push_str(value);
         }
     }
+    if data.role == openzt2_game_data::ui_document::document::UiDocumentRole::Splash {
+        if let Some(translated) = classic_splash_prompt(localization.active_locale_identifier(), &text) {
+            text = translated.to_owned();
+        }
+    }
     // Empty bound fields still need Text and its formatting: list labels and
     // other dynamic values may arrive after projection.
     if text.is_empty() && !has_text_binding && text_format == AssetId::default() {
@@ -501,4 +506,26 @@ fn visual_source_rect(region: &UiNodeRegionDefinition) -> Option<Rect> {
         min: Vec2::new(x, y),
         max: Vec2::new(x + width, y + height),
     })
+}
+
+fn classic_splash_prompt(locale: Option<&str>, authored: &str) -> Option<&'static str> {
+    // The classic title screen has a literal English prompt even when its
+    // copyright and menu catalogue are Japanese. Do not replace any supplied
+    // Japanese translation or alter prompts in other document roles.
+    (locale == Some("ja-JP") && authored.trim().eq_ignore_ascii_case("Click To Continue"))
+        .then_some("クリックして続行")
+}
+
+#[cfg(test)]
+mod classic_splash_prompt_tests {
+    use super::classic_splash_prompt;
+
+    #[test]
+    fn translates_only_the_known_english_prompt_for_japanese() {
+        assert_eq!(classic_splash_prompt(Some("ja-JP"), "Click To Continue"), Some("クリックして続行"));
+        assert_eq!(classic_splash_prompt(Some("en-US"), "Click To Continue"), None);
+        assert_eq!(classic_splash_prompt(None, "Click To Continue"), None);
+        assert_eq!(classic_splash_prompt(Some("ja-JP"), "クリックしてください"), None);
+        assert_eq!(classic_splash_prompt(Some("ja-JP"), "Welcome"), None);
+    }
 }

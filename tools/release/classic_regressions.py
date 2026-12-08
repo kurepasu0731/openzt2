@@ -42,6 +42,7 @@ FILTERS = {
     ),
     "openzt2_ui": (
         "world_choice_row_spacing_tests",
+        "classic_splash_prompt_tests",
     ),
     "openzt2_information": (
         "adoption_activation_integrity_tests",
