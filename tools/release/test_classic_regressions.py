@@ -32,7 +32,7 @@ class RegressionRunnerTests(unittest.TestCase):
 
     def test_preserves_all_existing_filter_groups(self):
         self.assertGreaterEqual(sum(map(len, runner.FILTERS.values())), 32)
-        self.assertEqual(len(runner.FILTERS), 7)
+        self.assertEqual(len(runner.FILTERS), 8)
         self.assertIn("openzt2_zoo_staff", runner.COMPILE_ONLY)
 
 

@@ -608,6 +608,12 @@ pub fn insert_authored_text_prototype(
     // `locationbutton` prototype as the authored biome rows, including its
     // 20-pixel hit and row height.
     let row_height = authored_px(node.height);
+    if data.role == UiDocumentRole::Globe {
+        // The legacy physical row pitch can be shorter than the scaled
+        // Japanese glyphs. Keep the minimum in logical canvas units, so it
+        // scales with text and cannot be undone by physical row correction.
+        node.min_height = px(world_choice_minimum_row_height(row_height, style.font_px));
+    }
     commands.entity(entity).insert(node);
     if row_height > 0.0 {
         commands
@@ -645,6 +651,29 @@ pub fn insert_authored_text_prototype(
         localization,
     );
     true
+}
+
+fn world_choice_minimum_row_height(authored_height: f32, font_px: f32) -> f32 {
+    // Leave line-height headroom for CJK fallback fonts while preserving
+    // any larger authored row. Do not change the other authored list roles.
+    authored_height.max((font_px.max(0.0) * 1.25).ceil())
+}
+
+#[cfg(test)]
+mod world_choice_row_spacing_tests {
+    use super::world_choice_minimum_row_height;
+
+    #[test]
+    fn compact_map_rows_reserve_a_full_text_line() {
+        assert_eq!(world_choice_minimum_row_height(10.0, 16.0), 20.0);
+        assert_eq!(world_choice_minimum_row_height(12.0, 18.0), 23.0);
+    }
+
+    #[test]
+    fn larger_authored_rows_keep_their_extent() {
+        assert_eq!(world_choice_minimum_row_height(32.0, 16.0), 32.0);
+        assert_eq!(world_choice_minimum_row_height(20.0, 0.0), 20.0);
+    }
 }
 
 /// Finds the first authored toggle row beneath any matching list node.

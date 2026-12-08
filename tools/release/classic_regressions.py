@@ -40,6 +40,9 @@ FILTERS = {
         "classic_truncated_xml_tests",
         "classic_utf16_xml_tests",
     ),
+    "openzt2_ui": (
+        "world_choice_row_spacing_tests",
+    ),
     "openzt2_information": (
         "adoption_activation_integrity_tests",
     ),
