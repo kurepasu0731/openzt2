@@ -7,7 +7,9 @@ use crate::{
     {
         model_source::native_model_source_lowering::native_model_scene_labelled_asset_path,
         source_document::{
-            blue_fang_source_dependency_reference_discovery::source_scene_component_prefers_available_blue_fang_model,
+            blue_fang_source_dependency_reference_discovery::{
+                single_image_reference_attribute, source_scene_component_prefers_available_blue_fang_model,
+            },
             ordered_source_document_types::{OrderedSourceDocument, OrderedSourceDocumentNode},
             path::AssetPath,
         },
@@ -95,7 +97,8 @@ pub(super) fn plan_selected_ui_source_dependency_winners_and_image_dimensions(
 
         for source_attribute in &source_document_node.attributes {
             let authored_reference = source_attribute.value().trim();
-            if authored_reference.is_empty() || authored_reference.chars().any(char::is_whitespace)
+            if authored_reference.is_empty() || (authored_reference.chars().any(char::is_whitespace)
+                && !single_image_reference_attribute(source_attribute.name()))
             {
                 continue;
             }

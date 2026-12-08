@@ -24,6 +24,7 @@ FILTERS = {
         "classic_gate_post_model_aliases_preserve_exact_winners",
         "classic_missing_audio_variants_preserve_exact_winners",
         "classic_missing_wetland_cue_tests",
+        "classic_image_path_spacing_tests",
         "classic_theme_fallback_tests",
         "classic_audio_tests",
         "classic_missing_animal_overlay_is_optional_but_shell_is_not",

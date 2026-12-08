@@ -242,29 +242,40 @@ pub fn collect_blue_fang_native_model_source_references(
     native_model_references
 }
 
+/// A single image path can contain literal spaces in original archives.
+pub(crate) fn single_image_reference_attribute(name: &str) -> bool {
+    name.eq_ignore_ascii_case("image") || name.eq_ignore_ascii_case("src")
+}
+
+fn is_static_asset_reference(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, extension)| {
+        ["dds", "png", "jpg", "jpeg", "bmp", "tga", "nif", "bfb", "glb", "gltf", "psys"]
+            .iter().any(|candidate| extension.eq_ignore_ascii_case(candidate))
+    })
+}
+
 pub fn collect_blue_fang_static_asset_source_references(
     source_documents: &[OrderedSourceDocument],
 ) -> BTreeSet<(String, String)> {
     fn collect_static_asset_references_from_source_value(
         declaring_source_path: &str,
         source_value: &str,
+        single_path: bool,
         static_asset_references: &mut BTreeSet<(String, String)>,
     ) {
+        if single_path && is_static_asset_reference(source_value.trim()) {
+            static_asset_references.insert((
+                declaring_source_path.to_owned(),
+                AssetPath::new(source_value.trim()).key(),
+            ));
+            return;
+        }
         source_value
             .split(|character: char| {
                 character.is_whitespace() || matches!(character, ',' | ';' | '\'' | '"' | '(' | ')')
             })
             .map(|source_token| AssetPath::new(source_token).key())
-            .filter(|source_token| {
-                source_token.rsplit_once('.').is_some_and(|(_, extension)| {
-                    [
-                        "dds", "png", "jpg", "jpeg", "bmp", "tga", "nif", "bfb", "glb", "gltf",
-                        "psys",
-                    ]
-                    .iter()
-                    .any(|candidate| extension.eq_ignore_ascii_case(candidate))
-                })
-            })
+            .filter(|source_token| is_static_asset_reference(source_token))
             .for_each(|static_asset_path| {
                 static_asset_references
                     .insert((declaring_source_path.to_owned(), static_asset_path));
@@ -280,6 +291,7 @@ pub fn collect_blue_fang_static_asset_source_references(
             collect_static_asset_references_from_source_value(
                 declaring_source_path,
                 source_attribute.value(),
+                single_image_reference_attribute(source_attribute.name()),
                 static_asset_references,
             )
         });
@@ -290,6 +302,7 @@ pub fn collect_blue_fang_static_asset_source_references(
                 collect_static_asset_references_from_source_value(
                     declaring_source_path,
                     source_text,
+                    false,
                     static_asset_references,
                 )
             });
@@ -313,6 +326,7 @@ pub fn collect_blue_fang_static_asset_source_references(
                 collect_static_asset_references_from_source_value(
                     declaring_source_path,
                     source_attribute.value(),
+                    single_image_reference_attribute(source_attribute.name()),
                     &mut static_asset_references,
                 )
             });
@@ -324,6 +338,7 @@ pub fn collect_blue_fang_static_asset_source_references(
                 collect_static_asset_references_from_source_value(
                     declaring_source_path,
                     source_text,
+                    false,
                     &mut static_asset_references,
                 )
             });
@@ -339,4 +354,21 @@ pub fn collect_blue_fang_static_asset_source_references(
             });
     }
     static_asset_references
+}
+
+#[cfg(test)]
+mod classic_image_path_spacing_tests {
+    use super::*;
+    use crate::source_document::blue_fang_source_document_parsing::parse_blue_fang_source_document;
+
+    #[test]
+    fn literal_spaces_in_image_attributes_are_not_token_separators() {
+        let owner = "entities/test.xml";
+        let document = parse_blue_fang_source_document(AssetPath::new(owner), br#"<root image="entities\\foliage\\leaf_ icon.dds"><child src="entities/foliage/log_ icon.dds"/><list refs="a.dds b.nif"/></root>"#).unwrap();
+        let refs = collect_blue_fang_static_asset_source_references(&[document]);
+        for path in ["entities/foliage/leaf_ icon.dds", "entities/foliage/log_ icon.dds", "a.dds", "b.nif"] {
+            assert!(refs.contains(&(owner.to_owned(), path.to_owned())), "missing {path}");
+        }
+        assert!(!refs.contains(&(owner.to_owned(), "icon.dds".to_owned())));
+    }
 }
