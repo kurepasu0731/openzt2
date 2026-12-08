@@ -10,70 +10,85 @@ pub fn read_saved_world_display_name(bytes: &[u8]) -> io::Result<String> {
             &text,
         );
     let mut reader = Reader::from_str(&text);
+    let invalid = |message| io::Error::new(io::ErrorKind::InvalidData, message);
     let mut depth = 0_usize;
+    let mut root_seen = false;
+    let mut wrapped = false;
+    let mut context_seen = false;
     let mut context_child_depth = None;
+    let mut display_name = None;
     loop {
-        match reader.read_event().map_err(io::Error::other)? {
-            Event::Start(node) | Event::Empty(node)
-                if context_child_depth == Some(depth) && node.local_name().as_ref() == b"ZTStatus" =>
-            {
-                let name = node
-                    .try_get_attribute(b"zooName")
-                    .map_err(io::Error::other)?
-                    .ok_or_else(|| {
-                        io::Error::new(io::ErrorKind::InvalidData, "saved zoo has no display name")
-                    })?;
-                let name = name
-                    .decode_and_unescape_value(reader.decoder())
-                    .map_err(io::Error::other)?
-                    .into_owned();
-                if name.is_empty() || name.chars().any(char::is_control) {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "saved zoo display name is empty or contains control characters",
-                    ));
-                }
-                return Ok(name);
-            }
-            Event::Start(node) => {
+        let event = reader.read_event().map_err(io::Error::other)?;
+        match &event {
+            Event::Start(node) | Event::Empty(node) => {
+                let local = node.local_name();
+                let tag = local.as_ref();
+                let opens = matches!(&event, Event::Start(_));
                 if depth == 0 {
-                    context_child_depth = match node.local_name().as_ref() {
-                        b"BFContext" => Some(1),
-                        b"saveRoot" => None,
-                        _ => return Err(io::Error::new(
-                            io::ErrorKind::InvalidData, "saved zoo has no save context",
-                        )),
-                    };
-                } else if depth == 1 && context_child_depth.is_none() {
-                    if node.local_name().as_ref() != b"BFContext" {
-                        return Err(io::Error::new(
-                            io::ErrorKind::InvalidData, "saved zoo has no save context",
-                        ));
+                    if root_seen {
+                        return Err(invalid("saved zoo has multiple root records"));
                     }
-                    context_child_depth = Some(2);
+                    root_seen = true;
+                    match tag {
+                        b"BFContext" => {
+                            context_seen = true;
+                            if opens {
+                                context_child_depth = Some(1);
+                            }
+                        }
+                        b"saveRoot" => wrapped = true,
+                        _ => return Err(invalid("saved zoo has no save context")),
+                    }
+                } else if wrapped && depth == 1 && tag == b"BFContext" {
+                    if context_seen {
+                        return Err(invalid("saved zoo has multiple save contexts"));
+                    }
+                    context_seen = true;
+                    if opens {
+                        context_child_depth = Some(2);
+                    }
+                } else if context_child_depth == Some(depth) && tag == b"ZTStatus" {
+                    if display_name.is_some() {
+                        return Err(invalid("saved zoo has multiple status records"));
+                    }
+                    let name = node
+                        .try_get_attribute(b"zooName")
+                        .map_err(io::Error::other)?
+                        .ok_or_else(|| invalid("saved zoo has no display name"))?
+                        .decode_and_unescape_value(reader.decoder())
+                        .map_err(io::Error::other)?
+                        .into_owned();
+                    if name.trim().is_empty() || name.chars().any(char::is_control) {
+                        return Err(invalid("saved zoo display name is empty or contains control characters"));
+                    }
+                    display_name = Some(name);
                 }
-                depth = depth.checked_add(1).ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidData, "saved zoo nesting overflow")
-                })?;
+                if opens {
+                    depth = depth.checked_add(1)
+                        .ok_or_else(|| invalid("saved zoo nesting overflow"))?;
+                }
             }
             Event::End(_) => {
-                depth = depth.checked_sub(1).ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidData, "saved zoo nesting underflow")
-                })?;
-                if context_child_depth.is_some_and(|child_depth| depth + 1 == child_depth) {
+                if context_child_depth == Some(depth) {
                     context_child_depth = None;
                 }
+                depth = depth.checked_sub(1)
+                    .ok_or_else(|| invalid("saved zoo nesting underflow"))?;
             }
             Event::Eof => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "saved zoo has no status record",
-                ))
+                if depth != 0 {
+                    return Err(invalid("saved zoo contains unclosed records"));
+                }
+                if !context_seen {
+                    return Err(invalid("saved zoo has no save context"));
+                }
+                return display_name.ok_or_else(|| invalid("saved zoo has no status record"));
             }
             _ => {}
         }
     }
 }
+
 
 
 #[cfg(test)]
