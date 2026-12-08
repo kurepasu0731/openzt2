@@ -747,6 +747,45 @@ pub(crate) mod tests {
 
     static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
+    #[test]
+    fn classic_archive_byte_cache_tracks_overlay_revision() -> std::io::Result<()> {
+        let directory = TestDirectory::new()?;
+        let base = directory.archive("entities.z2f", &[("ui/test.xml", b"base")])?;
+        let patch = directory.archive("patch.z2f", &[("ui/test.xml", b"patched")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base, patch])?;
+        let path = Path::new("ui/test.xml");
+        let revision = archives.revision();
+        for _ in 0..3 {
+            assert_eq!(archives.read_source(path)?, b"patched");
+        }
+        assert_eq!(archives.shared_source_byte_cache.read().unwrap().get(revision, path), Some(b"patched".to_vec()));
+        archives.set_archive_enabled(1, false)?;
+        assert!(archives.shared_source_byte_cache.read().unwrap().get(archives.revision(), path).is_none());
+        for _ in 0..3 {
+            assert_eq!(archives.read_source(path)?, b"base");
+        }
+        archives.set_archive_enabled(1, true)?;
+        assert_eq!(archives.read_source(path)?, b"patched");
+        Ok(())
+    }
+
+    #[test]
+    fn classic_loose_source_reads_do_not_cache_outdated_contents() -> std::io::Result<()> {
+        let directory = TestDirectory::new()?;
+        let base = directory.archive("entities.z2f", &[("entity.xml", b"entity")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base])?;
+        let path = Path::new("ztapp.xml");
+        std::fs::write(directory.0.join(path), b"original")?;
+        for _ in 0..3 {
+            assert_eq!(archives.read_source(Path::new("ztapp4.xml"))?, b"original");
+        }
+        std::fs::write(directory.0.join(path), b"edited")?;
+        assert_eq!(archives.read_source(path)?, b"edited");
+        assert_eq!(archives.read_source(Path::new("ztapp4.xml"))?, b"edited");
+        Ok(())
+    }
+
+
     pub(crate) struct TestDirectory(PathBuf);
 
     impl TestDirectory {
