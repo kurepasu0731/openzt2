@@ -930,6 +930,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn classic_observed_model_aliases_preserve_exact_winners() -> std::io::Result<()> {
+        let directory = TestDirectory::new()?;
+        let rock_authored = "biomes/z_detail/tropicalrainforest/detailsmallrocka_rainforest.nif";
+        let rock_actual = "biomes/z_detail/tropicalrainforest/detailsmallrock_rainforest.nif";
+        let emote_authored = "world/particlesystems/emoticons/emote_exclamation.nif";
+        let emote_actual = "world/particlesystems/emoticons/emote_exclaimation.nif";
+        let rock_owner = Path::new("biomes/tropicalrainforest.xml");
+        let emote_owner = Path::new("world/particlesystems/emote_exclamation.xml");
+        let base = directory.archive("entities.z2f", &[(rock_actual, b"rock"), (emote_actual, b"emote")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base.clone()])?;
+        assert_eq!(archives.resolve_model_reference(rock_owner, rock_authored), Some(PathBuf::from(rock_actual)));
+        assert_eq!(archives.resolve_model_reference_with_blue_fang_bfb_preference(emote_owner, emote_authored, false), Some(PathBuf::from(emote_actual)));
+        let patch = directory.archive("patch.z2f", &[(rock_authored, b"exact rock"), (emote_authored, b"exact emote")])?;
+        let (_, patched) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base, patch])?;
+        assert_eq!(patched.resolve_model_reference(rock_owner, rock_authored), Some(PathBuf::from(rock_authored)));
+        assert_eq!(patched.resolve_model_reference(emote_owner, emote_authored), Some(PathBuf::from(emote_authored)));
+        let uc = directory.archive("x300_000.z2f", &[(rock_actual, b"rock"), (emote_actual, b"emote")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![uc])?;
+        assert!(archives.resolve_model_reference(rock_owner, rock_authored).is_none());
+        assert!(archives.resolve_model_reference(emote_owner, emote_authored).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn classic_gate_post_model_aliases_preserve_exact_winners() -> std::io::Result<()> {
         let directory = TestDirectory::new()?;
         let authored = "entities/objects/fences/bamboogate_st/bamboogate_st_post.nif";
