@@ -47,9 +47,9 @@ def windows_package_versions(version):
     return f"{major}.{minor}.{patch * 1000 + rank}", f"{major}.{minor}.{patch}.{rank}"
 
 
-def write_package_checksums(output, identifier, version):
+def write_package_checksums(output, identifier, version, names=None):
     lines = []
-    for name in artifact_names(identifier, version):
+    for name in artifact_names(identifier, version) if names is None else names:
         path = output / name
         if not path.is_file():
             raise FileNotFoundError(path)

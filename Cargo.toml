@@ -168,6 +168,14 @@ codegen-units = 1
 lto = "thin"
 strip = "symbols"
 
+# Portable classic-development builds: preserve useful runtime optimization
+# without release LTO or serial code generation. Tagged releases are unchanged.
+[profile.classic-ci]
+inherits = "release"
+opt-level = 2
+codegen-units = 16
+lto = "off"
+
 [profile.profiling]
 # Keep optimized code and profiling symbols without whole-program LTO.
 inherits = "release"

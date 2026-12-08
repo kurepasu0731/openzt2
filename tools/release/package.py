@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import tomllib
+import time
 import zipfile
 
 from license_bundle import prepare_release_license_bundle
@@ -132,8 +133,12 @@ def bundle_windows_shared_libraries(binary, destination):
                 pending.append(target)
 
 
-def package(identifier):
+def package(identifier, profile="release", portable_only=False):
     target = release_target(identifier)
+    if portable_only and (target["platform"] != "windows" or os.environ.get("GITHUB_REF_TYPE") == "tag"):
+        raise ValueError("Portable-only packaging is restricted to non-tag Windows builds")
+    if profile != "release" and not portable_only:
+        raise ValueError("Non-release profiles require portable-only packaging")
     os.environ["OPENZT2_RELEASE_TARGET"] = identifier
     version = workspace_version()
     output = WORKSPACE / "build/releases" / identifier
@@ -148,9 +153,15 @@ def package(identifier):
     prepare_release_license_bundle(WORKSPACE, prefix, licenses, target["rust_target"])
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=WORKSPACE))
-    run("cargo", "build", "--locked", "--release", "--target", target["rust_target"],
-        "-p", "openzt2_game", "--bin", "openzt2", cwd=WORKSPACE)
-    binary_directory = Path(metadata["target_directory"]) / target["rust_target"] / "release"
+    compile_start = time.monotonic()
+    run("cargo", "build", "--locked", "--profile", profile, "--target", target["rust_target"],
+        "-p", "openzt2_game", "--bin", "openzt2", "--timings", cwd=WORKSPACE)
+    compile_seconds = time.monotonic() - compile_start
+    print(f"Game compilation ({profile}): {compile_seconds:.1f}s", flush=True)
+    if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary_path, "a", encoding="utf-8") as summary:
+            summary.write(f"### Game build ({profile})\n- Compilation: {compile_seconds:.1f}s\n")
+    binary_directory = Path(metadata["target_directory"]) / target["rust_target"] / profile
     executable = binary_directory / ("openzt2.exe" if target["platform"] == "windows" else "openzt2")
     require_binary_architecture(executable, target)
     name = f"OpenZT2-{version}-{identifier}"
@@ -170,7 +181,8 @@ def package(identifier):
             for file in sorted(payload.rglob("*")):
                 if file.is_file():
                     archive.write(file, file.relative_to(staging))
-        build_windows_installers(payload, output, name, version, target["formats"], WORKSPACE / "tools/release")
+        if not portable_only:
+            build_windows_installers(payload, output, name, version, target["formats"], WORKSPACE / "tools/release")
     elif target["platform"] == "darwin":
         contents = staging / "OpenZT2.app/Contents"
         binaries, libraries = contents / "MacOS", contents / "Frameworks"
@@ -233,7 +245,8 @@ def package(identifier):
                 str(payload), str(output), version, env=environment)
     else:
         raise ValueError(f"Use the Nix package builder for {identifier}")
-    write_package_checksums(output, identifier, version)
+    write_package_checksums(output, identifier, version,
+                            names=[f"{name}.zip"] if portable_only else None)
 
 
 def main():
@@ -242,8 +255,11 @@ def main():
     package_command = commands.add_parser("package", help="Build release packages for the selected target")
     package_command.add_argument("--target", choices=TARGETS,
                                  default=os.environ.get("OPENZT2_RELEASE_TARGET"), required=not os.environ.get("OPENZT2_RELEASE_TARGET"))
+    package_command.add_argument("--profile", choices=("release", "classic-ci"), default="release")
+    package_command.add_argument("--portable-only", action="store_true",
+                                 help="Build the Windows ZIP with DLLs and licences, without installers")
     arguments = parser.parse_args()
-    package(arguments.target)
+    package(arguments.target, profile=arguments.profile, portable_only=arguments.portable_only)
 
 
 if __name__ == "__main__":

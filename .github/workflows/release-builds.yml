@@ -6,6 +6,10 @@ on:
         description: Release target to build, or all
         default: all
         type: string
+      classic_full:
+        description: Use full release optimization and installers on the classic branch
+        default: false
+        type: boolean
   push:
     branches: [dev, classic-base-game-support]
     tags: ['v[0-9]*']
@@ -15,15 +19,15 @@ on:
     - cron: '0 16 * * *'
 
 concurrency:
-  group: native-builds-${{ github.ref }}-${{ github.ref_name == 'classic-base-game-support' && github.event_name == 'push' && !contains(github.event.head_commit.message, '[classic-ci]') && github.sha || inputs.target || 'all' }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' }}
+  group: ${{ github.ref_name == 'classic-base-game-support' && (github.event_name == 'push' && !(contains(github.event.head_commit.message, '[classic-ci]') || contains(github.event.head_commit.message, '[classic-full-ci]')) && format('classic-skip-{0}', github.sha) || (inputs.classic_full || contains(github.event.head_commit.message || '', '[classic-full-ci]')) && 'classic-full' || 'classic-fast') || format('native-builds-{0}-{1}', github.ref, inputs.target || 'all') }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' || (github.ref_name == 'classic-base-game-support' && !inputs.classic_full && !contains(github.event.head_commit.message || '', '[classic-full-ci]')) }}
 
 permissions:
   contents: read
 
 jobs:
   targets:
-    if: github.ref_name != 'classic-base-game-support' || github.event_name != 'push' || (github.repository == 'kurepasu0731/openzt2' && contains(github.event.head_commit.message, '[classic-ci]'))
+    if: github.ref_name != 'classic-base-game-support' || github.event_name != 'push' || (github.repository == 'kurepasu0731/openzt2' && (contains(github.event.head_commit.message, '[classic-ci]') || contains(github.event.head_commit.message, '[classic-full-ci]')))
     runs-on: ubuntu-24.04
     outputs:
       build: ${{ steps.development.outputs.build }}
@@ -52,7 +56,7 @@ jobs:
         with:
           python-version: '3.13'
       - id: targets
-        run: python3 tools/release/release_targets.py matrix --target '${{ github.ref_name == 'classic-base-game-support' && github.event_name == 'push' && 'windows-amd64' || inputs.target || 'all' }}'
+        run: python3 tools/release/release_targets.py matrix --target '${{ github.ref_name == 'classic-base-game-support' && 'windows-amd64' || inputs.target || 'all' }}'
 
   announce:
     needs: targets
@@ -100,6 +104,7 @@ jobs:
       CARGO_BUILD_JOBS: ${{ matrix.id == 'darwin-arm64' && '2' || '4' }}
       CARGO_INCREMENTAL: '0'
       DOTNET_ROLL_FORWARD: Major
+      OPENZT2_CLASSIC_FAST: ${{ (github.ref_name == 'classic-base-game-support' && matrix.id == 'windows-amd64' && !inputs.classic_full && !contains(github.event.head_commit.message || '', '[classic-full-ci]')) && '1' || '0' }}
     defaults:
       run:
         shell: bash
@@ -134,7 +139,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: matrix.platform != 'nix' && matrix.libc != 'musl'
         with:
-          prefix-key: release-${{ matrix.id }}
+          prefix-key: ${{ (github.ref_name == 'classic-base-game-support' && matrix.id == 'windows-amd64' && !inputs.classic_full && !contains(github.event.head_commit.message || '', '[classic-full-ci]')) && 'classic-fast' || 'release' }}-${{ matrix.id }}
+          cache-workspace-crates: ${{ github.ref_name == 'classic-base-game-support' && matrix.id == 'windows-amd64' && !inputs.classic_full && !contains(github.event.head_commit.message || '', '[classic-full-ci]') }}
           shared-key: ${{ hashFiles('flake.lock', 'tools/release/targets.toml', 'patches/**') }}
           workspaces: . -> ${{ env.OPENZT2_CARGO_CACHE_TARGET }}
           cache-on-failure: false
@@ -200,7 +206,7 @@ jobs:
         if: matrix.platform != 'nix' && matrix.libc != 'musl'
         run: cargo install --locked --features cli cargo-about --version 0.9.0
       - name: Windows installer tools
-        if: matrix.id == 'windows-amd64'
+        if: matrix.id == 'windows-amd64' && env.OPENZT2_CLASSIC_FAST != '1'
         shell: pwsh
         run: |
           dotnet tool install --tool-path "$env:RUNNER_TEMP/wix" wix --version '${{ needs.targets.outputs.wix_version }}'
@@ -231,7 +237,7 @@ jobs:
           $mingwBin = Join-Path '${{ steps.msys2.outputs.msys2-location }}' '${{ matrix.mingw_bin }}'
           if (-not (Test-Path $mingwBin)) { throw "Missing MSYS2 tool directory: $mingwBin" }
           $env:PATH = "$mingwBin;" + $env:PATH
-          if ('${{ matrix.id }}' -eq 'windows-amd64') {
+          if ('${{ matrix.id }}' -eq 'windows-amd64' -and $env:OPENZT2_CLASSIC_FAST -ne '1') {
             foreach ($tool in @('rsvg-convert.exe', 'wix.exe', 'makeappx.exe', 'signtool.exe')) {
               Get-Command $tool -ErrorAction Stop | Select-Object Name, Source
             }
@@ -247,39 +253,17 @@ jobs:
             if (-not $changes.ContainsKey($name)) { throw "Missing release environment variable: $name" }
             [Environment]::SetEnvironmentVariable($name, $changes[$name], 'Process')
           }
-          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/classic-base-game-support' -and '${{ matrix.id }}' -eq 'windows-amd64') {
-            cargo check --locked --release --target '${{ matrix.rust_target }}' --tests -p openzt2_game_assets -p openzt2_visitors -p openzt2_animals -p openzt2_zoo_staff
+          $profile = 'release'
+          if ($env:OPENZT2_CLASSIC_FAST -eq '1') { $profile = 'classic-ci' }
+          if ($env:GITHUB_REF -eq 'refs/heads/classic-base-game-support' -and '${{ matrix.id }}' -eq 'windows-amd64') {
+            python tools/release/test_classic_regressions.py
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            # Cargo accepts a filter matching zero tests as success. Require
-            # each selected group to execute at least one successful test.
-            function Invoke-ClassicRegression([string] $Package, [string] $Filter) {
-              $output = cargo test --locked --release --target '${{ matrix.rust_target }}' -p $Package --lib $Filter 2>&1 | ForEach-Object { "$_" }
-              $code = $LASTEXITCODE
-              $output | ForEach-Object { Write-Host $_ }
-              if ($code -ne 0) { exit $code }
-              if (-not ($output -match 'test result: ok\. [1-9][0-9]* passed; 0 failed;')) {
-                throw "Regression filter ran no passing tests: $Package / $Filter"
-              }
-            }
-            foreach ($filter in @('classic_guest_policy_tests', 'species_precedence_tests', 'classic_adoption_tests', 'saved_context_catalogue_tests', 'saved_context_normalization_tests', 'direct_and_wrapped_saved_contexts_produce_the_same_map_metadata', 'classic_japanese_locale_tests', 'classic_standalone_localization_entry_is_not_lost', 'classic_inline_localized_spacing_survives_lowering', 'classic_localized_format_tests', 'japanese_classic_catalogue_overrides_english_and_preserves_fallback', 'malformed_catalogue_does_not_hide_valid_localisation')) {
-              Invoke-ClassicRegression 'openzt2_game_assets' $filter
-            }
-            foreach ($filter in @('classic_offer_visibility_tests', 'explicitly_named_sex_neutral_young_model_resolves_to_concrete_sex', 'adoption_transaction_tests', 'adoption_inventory_integrity_tests')) {
-              Invoke-ClassicRegression 'openzt2_animals' $filter
-            }
-            Invoke-ClassicRegression 'openzt2_session' 'classic_single_offer_layout_keeps_the_existing_two_option_snapshot_format'
-            Invoke-ClassicRegression 'openzt2_session' 'classic_saved_manager_tests'
-            Invoke-ClassicRegression 'openzt2_session' 'classic_saved_admissions_open_preserves_boolean_spellings'
-            Invoke-ClassicRegression 'z2f' 'classic_truncated_xml_tests'
-            Invoke-ClassicRegression 'z2f' 'classic_utf16_xml_tests'
-            Invoke-ClassicRegression 'openzt2_information' 'adoption_activation_integrity_tests'
-            Invoke-ClassicRegression 'openzt2_zoo_state' 'classic_guest_range_tests'
-            Invoke-ClassicRegression 'openzt2_zoo_state' 'classic_guest_memory_capacity_tests'
-            foreach ($filter in @('guest_arrival_grid_tests', 'guest_arrival_eligibility_tests', 'classic_guest_spawn_probability_tests', 'guest_destination_world_tests', 'guest_target_eligibility::tests', 'classic_fame_tests', 'delay_tests', 'entrance_displacement_follows_the_gate_and_stops_inside_the_map')) {
-              Invoke-ClassicRegression 'openzt2_visitors' $filter
-            }
+            python tools/release/classic_regressions.py --target '${{ matrix.rust_target }}' --profile $profile
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          python tools/release/package.py package --target '${{ matrix.id }}'
+          $packageArgs = @('package', '--target', '${{ matrix.id }}', '--profile', $profile)
+          if ($env:OPENZT2_CLASSIC_FAST -eq '1') { $packageArgs += '--portable-only' }
+          python tools/release/package.py @packageArgs
           exit $LASTEXITCODE
       - name: Package Alpine release
         if: matrix.libc == 'musl'
@@ -307,6 +291,7 @@ jobs:
           sudo apt-get install -y zstd
           bash tools/release/nix/export-package.sh
       - name: Stage declared release artifacts
+        if: env.OPENZT2_CLASSIC_FAST != '1'
         run: python3 tools/release/release_targets.py stage '${{ matrix.id }}'
       - name: Upload Windows test package
         if: github.ref_type != 'tag' && matrix.id == 'windows-amd64'
@@ -316,6 +301,14 @@ jobs:
           path: build/releases/windows-amd64/*.zip
           if-no-files-found: error
           retention-days: 14
+      - name: Upload classic compiler timings
+        if: always() && github.ref_name == 'classic-base-game-support' && matrix.id == 'windows-amd64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: openzt2-classic-compiler-timings
+          path: ${{ env.OPENZT2_CARGO_CACHE_TARGET }}/cargo-timings/cargo-timing-*.html
+          if-no-files-found: warn
+          retention-days: 7
       - name: Preserve Windows packages after installer failure
         if: failure() && matrix.platform == 'windows' && github.ref_type == 'tag'
         uses: actions/upload-artifact@v4
