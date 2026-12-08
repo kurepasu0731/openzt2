@@ -122,3 +122,7 @@ Continue with evidence-supported, bounded changes while tool access and context 
 - Guest departure accounting still needs a reliable distinction between admitted guests and refused gate arrivals across snapshot restoration. Do not introduce a transient marker that silently changes accounting for existing saves.
 - Next: inspect topology and placement preparation/application, gate/path connectivity, and terrain live-edit rollback. Review how multiple deltas to the same chunk interact with deferred insertion, and how rejected rollback acknowledgements recover. Return to guest accounting once existing save-state contracts are understood.
 - All changes are uncompiled; no build or workflow dispatch requested.
+
+## Windows validation checkpoint
+
+The owner has authorized resuming builds for the upcoming hands-on test. Freeze feature changes at the current checkpoint; run the classic fast Windows portable build with the accumulated regression suite. The previous regression runner contract hard-coded eight packages and staff compile-only coverage; update it to validate the expanded required groups before triggering CI. Treat the resulting artifact as usable only after CI succeeds; prioritize compile and test failures before further feature work.
