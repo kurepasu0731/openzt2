@@ -50,7 +50,10 @@ pub(super) fn tokenize_blue_fang_localized_text_format(
             {
                 lookahead.next();
             }
-            if lookahead.next() == Some('%') {
+            // A single printf specifier followed by %% is not a named
+            // argument: the original download progress uses "%d%%".
+            let name_has_suffix = characters.clone().next().is_some_and(|next| next.is_ascii_alphanumeric() || next == '_');
+            if name_has_suffix && lookahead.next() == Some('%') {
                 characters = lookahead;
                 push_literal_if_present(&mut tokens, &mut literal);
                 tokens.push(format_argument_token(
@@ -127,6 +130,18 @@ mod classic_localized_format_tests {
         assert!(matches!(tokens.as_slice(), [LocalizationFormatToken::Literal(text)] if text == "満足度100%です"));
         let tokens = tokenize_blue_fang_localized_text_format("値%12").unwrap();
         assert!(matches!(tokens.as_slice(), [LocalizationFormatToken::Literal(text)] if text == "値%12"));
+    }
+
+    #[test]
+    fn printf_progress_value_preserves_escaped_percent() {
+        let tokens = tokenize_blue_fang_localized_text_format("%d%%").unwrap();
+        assert!(matches!(tokens.as_slice(), [
+            LocalizationFormatToken::Argument { format_argument_index: 0, format_argument_kind: LocalizationFormatArgumentKind::Integer },
+            LocalizationFormatToken::Literal(text)
+        ] if text == "%"));
+        let tokens = tokenize_blue_fang_localized_text_format("%d / %d -- %d%%").unwrap();
+        assert_eq!(tokens.iter().filter(|token| matches!(token, LocalizationFormatToken::Argument { format_argument_kind: LocalizationFormatArgumentKind::Integer, .. })).count(), 3);
+        assert!(matches!(tokens.last(), Some(LocalizationFormatToken::Literal(text)) if text == "%"));
     }
 
     #[test]
