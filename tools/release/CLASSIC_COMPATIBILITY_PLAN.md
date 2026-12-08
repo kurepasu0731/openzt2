@@ -126,3 +126,7 @@ Continue with evidence-supported, bounded changes while tool access and context 
 ## Windows validation checkpoint
 
 The owner has authorized resuming builds for the upcoming hands-on test. Freeze feature changes at the current checkpoint; run the classic fast Windows portable build with the accumulated regression suite. The previous regression runner contract hard-coded eight packages and staff compile-only coverage; update it to validate the expanded required groups before triggering CI. Treat the resulting artifact as usable only after CI succeeds; prioritize compile and test failures before further feature work.
+
+## CI repair checkpoint
+
+Run 48080657069 reached Rust compilation but failed with E0282 in the saved-world catalogue reader. The byte text wrapper already dereferences to a byte slice; remove the ambiguous AsRef conversion (adb4a2c). Restart the classic fast Windows validation. No runtime claim until it passes.
