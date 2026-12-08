@@ -51,6 +51,8 @@ FILTERS = {
         "adoption_transaction_tests",
         "adoption_inventory_integrity_tests",
         "classic_animal_consumption_rechecks_target_world_membership",
+        "classic_fractional_need_threshold_tests",
+        "classic_need_initialization_tests",
     ),
     "openzt2_session": (
         "classic_single_offer_layout_keeps_the_existing_two_option_snapshot_format",
