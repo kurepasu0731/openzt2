@@ -256,3 +256,31 @@ fn blue_fang_renderer_model_prefers_bfb_and_retains_nif_fallback() -> std::io::R
     );
     Ok(())
 }
+
+#[test]
+fn classic_reference_resolution_prefers_concrete_paths_over_global_aliases() -> std::io::Result<()> {
+    let directory = TestDirectory::new()?;
+    let base = directory.archive("entities.z2f", &[
+        ("elsewhere/statue.nif", b"unrelated"),
+        ("entities/statues/statue.bfb", b"local"),
+        ("entities/statues/gate.nif", b"local"),
+        ("elsewhere/gate.bfb", b"unrelated"),
+        ("elsewhere/unique.dds", b"unique"),
+        ("elsewhere/panel.dds", b"unrelated"),
+        ("ui/panels/panel.tga", b"local"),
+        ("elsewhere/shared.xml", b"first"),
+        ("other/shared.xml", b"second"),
+    ])?;
+    let archives = ArchiveSet::open([base])?;
+    let owner = Path::new("entities/statues/definition.xml");
+    assert_eq!(archives.resolve_model_reference(owner, "statue"), Some(PathBuf::from("entities/statues/statue.bfb")));
+    for reference in ["gate.nif", "entities/statues/gate.nif"] {
+        assert_eq!(archives.resolve_model_reference_with_blue_fang_bfb_preference(owner, reference, true), Some(PathBuf::from("entities/statues/gate.nif")));
+    }
+    let owner = Path::new("ui/panels/layout.xml");
+    assert_eq!(archives.resolve_ui_reference(owner, "panel"), Some(PathBuf::from("ui/panels/panel.tga")));
+    assert_eq!(archives.resolve_ui_reference(owner, "missing/unique"), Some(PathBuf::from("elsewhere/unique.dds")));
+    assert!(archives.resolve_ui_reference_without_basename_fallback(owner, "missing/unique").is_none());
+    assert!(archives.resolve_source_reference(owner, "missing/shared.xml").is_none());
+    Ok(())
+}
