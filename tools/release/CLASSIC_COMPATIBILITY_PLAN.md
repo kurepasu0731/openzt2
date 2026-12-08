@@ -83,3 +83,12 @@ Continue with evidence-supported, bounded changes while tool access and context 
 - Reviewed guest target indexing and task-target loss. Selection is world-indexed, but execution-time target ownership needs further review; no visitor changes in this checkpoint.
 - Reviewed species need inheritance. Optional reproduction currently discards all lowering errors; distinguish absent optional data from malformed authored data in a future review, after checking original XML. Do not infer inheritance semantics without evidence.
 - Next: guest target lifecycle / service transactions, staff job request index and cancellation timing, then species inheritance verification. No build or compiled tests requested; cross-world behavior requires runtime validation.
+
+## Review checkpoint — guest destination and active task ownership
+
+- ab02da9: before an arrival can create a service request or viewing observation, require the destination to belong to the guest's world and not be crated. Also recheck the intended animal's world and crate status. Regression checks cross-world and crated facilities do not allocate a service sequence; existing valid arrival fixture updated with world membership.
+- b9b2aba: active guest tasks fail through the existing authored failure path when a non-self target is missing, belongs to another world, or is crated. Synthetic regression covers all three cases and the valid case.
+- 408db4f: registered new guest task and existing navigation ownership test filters.
+- Reviewed observation revocation: existing lifecycle already checks observation ownership and world identity. Avoided duplicating those checks. Admission/exit route lifecycle and actual service payment ownership still require separate review; no claim that all guest transaction paths are covered.
+- Next: review service request/reservation cancellation and payment idempotency, then guest departure and staff request coalescing. Continue original species definition review when evidence is available.
+- All changes are uncompiled; no build or workflow dispatch.
