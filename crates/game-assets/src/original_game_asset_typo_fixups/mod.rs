@@ -90,6 +90,9 @@ pub fn corrected_classic_model_path(path: &str) -> Option<&'static str> {
         // The classic biome definition includes an A suffix absent from the archive.
         ("biomes/z_detail/tropicalrainforest/detailsmallrocka_rainforest.nif",
          "biomes/z_detail/tropicalrainforest/detailsmallrock_rainforest.nif"),
+        // The particle XML spells the word correctly; its original NIF does not.
+        ("world/particlesystems/emoticons/emote_exclamation.nif",
+         "world/particlesystems/emoticons/emote_exclaimation.nif"),
     ].into_iter().find_map(|(authored, available)| path.eq_ignore_ascii_case(authored).then_some(available))
 }
 
@@ -124,5 +127,14 @@ mod classic_model_alias_tests {
             Some("biomes/z_detail/tropicalrainforest/detailsmallrock_rainforest.nif"),
         );
         assert_eq!(corrected_classic_model_path("biomes/z_detail/tropicalrainforest/detailsmallrockb_rainforest.nif"), None);
+    }
+
+    #[test]
+    fn exclamation_particle_uses_the_installed_misspelled_filename() {
+        assert_eq!(
+            corrected_classic_model_path("world/particlesystems/emoticons/emote_exclamation.nif"),
+            Some("world/particlesystems/emoticons/emote_exclaimation.nif"),
+        );
+        assert_eq!(corrected_classic_model_path("world/particlesystems/emoticons/emote_question.nif"), None);
     }
 }
