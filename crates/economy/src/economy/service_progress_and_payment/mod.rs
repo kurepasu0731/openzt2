@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy::{platform::collections::HashSet, prelude::*};
 use openzt2_game_data::world_definitions::facilities_and_maintenance::FacilityPaymentTrigger;
 
 use openzt2_world_state::world_spawn::world_membership_types::WorldMember;
@@ -106,20 +106,32 @@ pub(super) fn advance_reserved_services_and_request_completed_service_payments(
 pub(super) fn complete_services_after_successful_payments(
     mut completed_transactions: MessageReader<TransactionCompleted>,
     pending_payments: Query<&ServicePaymentPending>,
-    customers: Query<&ServiceReservation>,
+    customers: Query<(&ServiceReservation, &ServicePaymentInFlight)>,
     mut facilities: Query<(&mut ServiceFacility, Option<&mut Inventory>)>,
     mut commands: Commands,
     mut completed_services: MessageWriter<ServiceCompleted>,
 ) {
+    let mut handled = HashSet::new();
     for transaction in completed_transactions.read() {
+        if !handled.insert(transaction.operation) {
+            continue;
+        }
         let Ok(payment) = pending_payments.get(transaction.operation) else {
             continue;
         };
-        let Ok(reservation) = customers.get(payment.customer) else {
+        let Ok((reservation, in_flight)) = customers.get(payment.customer) else {
             commands.entity(transaction.operation).despawn();
             continue;
         };
-        if reservation.facility != payment.facility || reservation.service != payment.service {
+        if in_flight.0 != transaction.operation
+            || reservation.facility != payment.facility || reservation.service != payment.service
+        {
+            // A late result must not release a newer reservation, even if
+            // it is for exactly the same facility and service.
+            if in_flight.0 == transaction.operation {
+                commands.entity(payment.customer).remove::<ServicePaymentInFlight>();
+            }
+            commands.entity(transaction.operation).despawn();
             continue;
         }
 
@@ -141,25 +153,31 @@ pub(super) fn complete_services_after_successful_payments(
 pub(super) fn cancel_services_after_rejected_payments(
     mut rejected_transactions: MessageReader<TransactionRejected>,
     pending_payments: Query<&ServicePaymentPending>,
-    customers: Query<&ServiceReservation>,
+    customers: Query<(&ServiceReservation, &ServicePaymentInFlight)>,
     mut facilities: Query<(&mut ServiceFacility, Option<&mut Inventory>)>,
     mut commands: Commands,
 ) {
+    let mut handled = HashSet::new();
     for transaction in rejected_transactions.read() {
+        if !handled.insert(transaction.operation) {
+            continue;
+        }
         let Ok(payment) = pending_payments.get(transaction.operation) else {
             continue;
         };
-        if let Ok(reservation) = customers.get(payment.customer) {
-            release_service_capacity_and_settle_reserved_inventory(
-                *reservation,
-                false,
-                &mut facilities,
-            );
-            commands.entity(payment.customer).remove::<(
-                ServiceReservation,
-                ServiceProgress,
-                ServicePaymentInFlight,
-            )>();
+        if let Ok((reservation, in_flight)) = customers.get(payment.customer) {
+            if in_flight.0 == transaction.operation {
+                if reservation.facility == payment.facility && reservation.service == payment.service {
+                    release_service_capacity_and_settle_reserved_inventory(
+                        *reservation, false, &mut facilities,
+                    );
+                    commands.entity(payment.customer).remove::<(
+                        ServiceReservation, ServiceProgress, ServicePaymentInFlight,
+                    )>();
+                } else {
+                    commands.entity(payment.customer).remove::<ServicePaymentInFlight>();
+                }
+            }
         }
         commands.entity(transaction.operation).despawn();
     }
@@ -294,5 +312,65 @@ mod behavior_owned_service_settlement_gate_tests {
             inventory.reserved, 2,
             "reserved stock stays held until the payment settles"
         );
+    }
+}
+
+#[cfg(test)]
+mod classic_service_payment_ownership_tests {
+    use super::*;
+    use openzt2_game_data::AssetId;
+    use super::super::account_transaction_types::TransactionRejection;
+
+    #[test]
+    fn stale_and_duplicate_payment_results_do_not_release_other_reservations() {
+        for accepted in [true, false] {
+            let mut app = App::new();
+            app.add_message::<TransactionCompleted>()
+                .add_message::<TransactionRejected>()
+                .add_message::<ServiceCompleted>()
+                .add_systems(Update, (complete_services_after_successful_payments,
+                    cancel_services_after_rejected_payments).chain());
+            let service = AssetId::from_key("test:service");
+            let facility = app.world_mut().spawn((
+                ServiceFacility { definition: service, capacity: 2, occupied: 2,
+                    payment_trigger: FacilityPaymentTrigger::TimedTicks },
+                Inventory { available: 0, reserved: 4, capacity: 4 },
+            )).id();
+            let customer = app.world_mut().spawn(ServiceReservation {
+                facility, service, inventory_units: 2,
+            }).id();
+            let owner = ServicePaymentPending { customer, facility, service };
+            let stale = app.world_mut().spawn(owner).id();
+            let current = app.world_mut().spawn(owner).id();
+            app.world_mut().entity_mut(customer).insert(ServicePaymentInFlight(current));
+            let publish = |app: &mut App, operation| {
+                if accepted {
+                    app.world_mut().write_message(TransactionCompleted {
+                        operation, debit: Account::Entity(customer), credit: Account::Zoo,
+                        amount: Money(100), kind: TransactionKind::Service, subject: Some(facility),
+                    });
+                } else {
+                    app.world_mut().write_message(TransactionRejected {
+                        operation, debit: Account::Entity(customer), credit: Account::Zoo,
+                        amount: Money(100), kind: TransactionKind::Service, subject: Some(facility),
+                        reason: TransactionRejection::Cancelled,
+                    });
+                }
+            };
+            publish(&mut app, stale);
+            app.update();
+            assert!(app.world().get_entity(stale).is_err());
+            assert_eq!(app.world().get::<ServicePaymentInFlight>(customer), Some(&ServicePaymentInFlight(current)));
+            assert_eq!(app.world().get::<ServiceFacility>(facility).unwrap().occupied, 2);
+            publish(&mut app, current);
+            publish(&mut app, current);
+            app.update();
+            assert!(app.world().get::<ServiceReservation>(customer).is_none());
+            assert_eq!(app.world().get::<ServiceFacility>(facility).unwrap().occupied, 1);
+            let inventory = app.world().get::<Inventory>(facility).unwrap();
+            assert_eq!(inventory.reserved, 2);
+            assert_eq!(inventory.available, if accepted { 0 } else { 2 });
+            assert_eq!(app.world().resource::<Messages<ServiceCompleted>>().len(), usize::from(accepted));
+        }
     }
 }
