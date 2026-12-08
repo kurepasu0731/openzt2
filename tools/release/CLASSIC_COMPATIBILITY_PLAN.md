@@ -92,3 +92,13 @@ Continue with evidence-supported, bounded changes while tool access and context 
 - Reviewed observation revocation: existing lifecycle already checks observation ownership and world identity. Avoided duplicating those checks. Admission/exit route lifecycle and actual service payment ownership still require separate review; no claim that all guest transaction paths are covered.
 - Next: review service request/reservation cancellation and payment idempotency, then guest departure and staff request coalescing. Continue original species definition review when evidence is available.
 - All changes are uncompiled; no build or workflow dispatch.
+
+## Review checkpoint — timed facility service and payments
+
+- 4aa41ed: coalesce duplicate departure and guest-removal notifications before returning capacity and inventory. Remove abandoned payment operations during cancellation. Added a two-customer stock regression.
+- eb50e9b: require the exact in-flight operation and reservation identity for successful/rejected payment callbacks. Ignore duplicate results within a batch. Regression covers stale and repeated results for both success and rejection.
+- 1aa7e70: authenticate timer-owned payments before changing any balance; require matching current reservation, finished progress, in-flight operation, live facility definition, payment kind and same-world membership. Other transaction owners retain their existing paths. Added a debit/credit regression.
+- af8168d: check facility identity and world before free or paid timed completion, cancel invalid reservations instead of issuing payment or service rewards. Added free-service regression.
+- a2e6824: check world membership and crate status before acquiring timed service capacity. Added reservation regression and updated existing fixtures.
+- 4267e40: register the economy crate and relevant test filters for the next explicitly requested build.
+- Remaining: audit immediate customer despawn (removed components may no longer expose reservation data), facility replacement/inventory reconciliation, guest exit lifecycle, and staff request coalescing. Changes here cover live customer cancellation, not every destructive removal path. All changes uncompiled; no build or CI dispatch requested.
