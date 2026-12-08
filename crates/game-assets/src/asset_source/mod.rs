@@ -137,9 +137,11 @@ impl AssetArchives {
         // A globally unique basename is only a fallback, not an exact
         // archive entry. Honor a concrete installation-root file even when
         // the same basename is present in an unrelated archive directory.
-        if self.files.resolved_winning_entry(&path).is_some_and(|entry| {
-            entry.normalized_asset_path != path
-        }) {
+        if path.components().count() == 1
+            && self.files.resolved_winning_entry(&path).is_some_and(|entry| {
+                entry.normalized_asset_path != path
+            })
+        {
             match self.resolve_loose_path(&path).and_then(std::fs::read) {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 result => return result,
