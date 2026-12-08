@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use openzt2_world_state::world_spawn::{world_membership_types::WorldMember, world_entity_crating::WorldEntityIsCrated};
 use openzt2_game_data::world_definitions::facilities_and_maintenance::FacilityPaymentTrigger;
 
 use openzt2_game_assets::world_definitions::world_definition_document_asset_and_demand_loaded_dependency_paths::WorldDefinitionAsset;
@@ -13,8 +14,8 @@ pub(super) fn reserve_requested_facility_capacity_and_inventory_for_customers(
     service_requests: Query<(Entity, &PendingServiceRequest)>,
     world_definition_assets: Res<Assets<WorldDefinitionAsset>>,
     active_world_definitions: Res<WorldDefinitions>,
-    customers: Query<(&Wallet, Option<&ServiceReservation>)>,
-    mut facilities: Query<(&Price, &mut ServiceFacility, Option<&mut Inventory>)>,
+    customers: Query<(&Wallet, Option<&ServiceReservation>, &WorldMember)>,
+    mut facilities: Query<(&Price, &mut ServiceFacility, Option<&mut Inventory>, &WorldMember), Without<WorldEntityIsCrated>>,
     mut commands: Commands,
 ) {
     let Some(world_definitions) = active_world_definitions.get(&world_definition_assets) else {
@@ -25,7 +26,7 @@ pub(super) fn reserve_requested_facility_capacity_and_inventory_for_customers(
     requests.sort_unstable_by_key(|(_, request)| request.sequence);
     for (customer, request) in requests {
         commands.entity(customer).remove::<PendingServiceRequest>();
-        let Ok((wallet, existing_reservation)) = customers.get(customer) else {
+        let Ok((wallet, existing_reservation, customer_world)) = customers.get(customer) else {
             continue;
         };
         if existing_reservation.is_some() {
@@ -43,10 +44,13 @@ pub(super) fn reserve_requested_facility_capacity_and_inventory_for_customers(
             );
             continue;
         }
-        let Ok((price, mut facility, inventory)) = facilities.get_mut(request.facility) else {
+        let Ok((price, mut facility, inventory, facility_world)) = facilities.get_mut(request.facility) else {
             continue;
         };
 
+        if facility_world.root != customer_world.root {
+            continue;
+        }
         let inventory_units = service_definition.inventory_units_per_service;
         // The requested service must match the live facility.
         if facility.payment_trigger != FacilityPaymentTrigger::TimedTicks {
@@ -180,7 +184,8 @@ mod behavior_owned_service_reservation_gate_tests {
             .resource_mut::<WorldDefinitions>()
             .index_test_document(handle, &document);
         let cart = application.world_mut().spawn(()).id();
-        let guest = application.world_mut().spawn(Wallet(Money(5_000))).id();
+        application.world_mut().entity_mut(cart).insert(WorldMember { root: cart });
+        let guest = application.world_mut().spawn((Wallet(Money(5_000)), WorldMember { root: cart })).id();
         (application, cart, guest)
     }
 
@@ -324,6 +329,25 @@ mod behavior_owned_service_reservation_gate_tests {
     }
 
     #[test]
+    fn timed_reservation_rejects_cross_world_and_crated_facilities() {
+        for cross_world in [true, false] {
+            let (mut app, facility, guest) = create_application_with_facility_documents();
+            insert_live_facility(&mut app, facility, timed_diner_id(), FacilityPaymentTrigger::TimedTicks);
+            if cross_world {
+                let other = app.world_mut().spawn_empty().id();
+                app.world_mut().entity_mut(facility).insert(WorldMember { root: other });
+            } else {
+                app.world_mut().entity_mut(facility).insert(WorldEntityIsCrated);
+            }
+            write_service_request(&mut app, facility, guest, timed_diner_id());
+            app.update();
+            assert!(app.world().get::<PendingServiceRequest>(guest).is_none());
+            assert!(app.world().get::<ServiceReservation>(guest).is_none());
+            assert_eq!(app.world().get::<ServiceFacility>(facility).unwrap().occupied, 0);
+        }
+    }
+
+    #[test]
     fn timed_facility_service_still_reserves_capacity_for_its_timer() {
         let (mut application, cart, guest) = create_application_with_facility_documents();
         insert_live_facility(
@@ -364,7 +388,7 @@ mod behavior_owned_service_reservation_gate_tests {
             timed_diner_id(),
             FacilityPaymentTrigger::TimedTicks,
         );
-        let second_guest = application.world_mut().spawn(Wallet(Money(5_000))).id();
+        let second_guest = application.world_mut().spawn((Wallet(Money(5_000)), WorldMember { root: facility })).id();
         for (guest, sequence) in [(first_guest, 1), (second_guest, 0)] {
             application
                 .world_mut()
