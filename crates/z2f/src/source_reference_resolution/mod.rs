@@ -200,38 +200,46 @@ impl ArchiveSet {
             .parent()
             .map(Path::to_owned)
             .unwrap_or_default();
-        let lookup = |candidate: &Path| {
-            if allow_basename_fallback {
-                winning_archive_entry_for_path(&state, candidate)
-            } else {
-                state.winning_entries_by_normalized_path.get(candidate)
-            }
+        // Complete concrete-path resolution before accepting an unrelated
+        // unique basename. In particular, a global NIF must not shadow a
+        // local BFB when an authored reference has no extension.
+        let exact = |candidate: &Path| {
+            state.winning_entries_by_normalized_path.get(candidate)
+                .map(|winner| winner.original_archive_path.clone())
         };
         let direct = [reference.clone(), parent.join(&reference)]
             .into_iter()
-            .find_map(|candidate| {
-                lookup(&candidate).map(|winner| winner.original_archive_path.clone())
-            });
+            .find_map(|candidate| exact(&candidate));
         if direct.is_some() {
             return direct;
         }
-        if allow_basename_fallback {
-            if let Some(winner) = reference
-                .file_name()
-                .and_then(|name| lookup(Path::new(name)))
-            {
-                return Some(winner.original_archive_path.clone());
-            }
-        }
         if reference.extension().is_none() {
             for extension in extensions {
-                let relative = parent.join(&reference).with_extension(extension);
-                if let Some(winner) = lookup(&relative) {
-                    return Some(winner.original_archive_path.clone());
+                for candidate in [
+                    parent.join(&reference).with_extension(extension),
+                    reference.with_extension(extension),
+                ] {
+                    if let Some(winner) = exact(&candidate) {
+                        return Some(winner);
+                    }
                 }
-                let basename = reference.with_extension(extension);
-                if let Some(winner) = lookup(&basename) {
-                    return Some(winner.original_archive_path.clone());
+            }
+        }
+        if allow_basename_fallback {
+            let name = reference.file_name()?;
+            let name = Path::new(name);
+            let fallback = |candidate: &Path| {
+                winning_archive_entry_for_path(&state, candidate)
+                    .map(|winner| winner.original_archive_path.clone())
+            };
+            if let Some(winner) = fallback(name) {
+                return Some(winner);
+            }
+            if reference.extension().is_none() {
+                for extension in extensions {
+                    if let Some(winner) = fallback(&name.with_extension(extension)) {
+                        return Some(winner);
+                    }
                 }
             }
         }
