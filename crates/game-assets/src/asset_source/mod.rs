@@ -890,6 +890,47 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn classic_crate_icons_use_shared_original_icon() -> std::io::Result<()> {
+        let directory = TestDirectory::new()?;
+        let small = "entities/objects/scenery/crate_small_df/crate_small_df_icon.tga";
+        let large = "entities/objects/scenery/crate_large_df/crate_large_df_icon.tga";
+        let shared = "ui/shared/crateicon.dds";
+        let owner = Path::new("entities/objects/crates/ai/animalcrate_small_df.xml");
+        let base = directory.archive("entities.z2f", &[(shared, b"crate")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base.clone()])?;
+        for authored in [small, large] {
+            assert_eq!(archives.resolve_ui_reference(owner, authored), Some(PathBuf::from(shared)));
+        }
+        let patch = directory.archive("patch.z2f", &[(small, b"exact icon")])?;
+        let (_, patched) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base, patch])?;
+        assert_eq!(patched.resolve_ui_reference(owner, small), Some(PathBuf::from(small)));
+        assert_eq!(patched.resolve_ui_reference(owner, large), Some(PathBuf::from(shared)));
+        let uc = directory.archive("x300_000.z2f", &[(shared, b"crate")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![uc])?;
+        assert!(archives.resolve_ui_reference(owner, small).is_none());
+        assert!(archives.resolve_ui_reference(owner, large).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn classic_jungle_gate_post_uses_matching_tall_fence() -> std::io::Result<()> {
+        let directory = TestDirectory::new()?;
+        let authored = "entities/objects/fences/junglefencegate_jt/junglefencegate_jt_post.nif";
+        let actual = "entities/objects/fences/junglefence_jt/junglefence_jt_post.nif";
+        let owner = Path::new("entities/objects/fences/ai/junglefencegate.xml");
+        let base = directory.archive("entities.z2f", &[(actual, b"post")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base.clone()])?;
+        assert_eq!(archives.resolve_model_reference(owner, authored), Some(PathBuf::from(actual)));
+        let patch = directory.archive("patch.z2f", &[(authored, b"exact post")])?;
+        let (_, patched) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base, patch])?;
+        assert_eq!(patched.resolve_model_reference(owner, authored), Some(PathBuf::from(authored)));
+        let uc = directory.archive("x300_000.z2f", &[(actual, b"post")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![uc])?;
+        assert!(archives.resolve_model_reference(owner, authored).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn classic_crocodile_egg_icon_alias_uses_exact_existing_texture() -> std::io::Result<()> {
         let directory = TestDirectory::new()?;
         let authored = "entities/objects/eggs/nilecrocodile_egg/nilecrocodile_egg.dds";
