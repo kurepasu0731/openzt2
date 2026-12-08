@@ -23,6 +23,8 @@ FILTERS = {
         "classic_child_footprint_tests",
         "classic_gate_post_model_aliases_preserve_exact_winners",
         "classic_model_alias_tests",
+        "classic_archive_byte_cache_tracks_overlay_revision",
+        "classic_loose_source_reads_do_not_cache_outdated_contents",
         "classic_texture_alias_tests",
         "classic_observed_model_aliases_preserve_exact_winners",
         "classic_crocodile_egg_icon_alias_uses_exact_existing_texture",
