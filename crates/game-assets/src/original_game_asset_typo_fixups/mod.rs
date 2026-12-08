@@ -103,3 +103,10 @@ pub fn classic_missing_audio_variant(path: &str) -> Option<&'static str> {
          "entities/units/animals/zebracommon/sound/zebracommon_young_contentmentsigha.wav"),
     ].into_iter().find_map(|(authored, available)| path.eq_ignore_ascii_case(authored).then_some(available))
 }
+
+/// The original egg purchase icon reverses the species name in its path.
+pub fn corrected_classic_texture_path(path: &str) -> Option<&'static str> {
+    path.replace('\\', "/")
+        .eq_ignore_ascii_case("entities/objects/eggs/nilecrocodile_egg/nilecrocodile_egg.dds")
+        .then_some("entities/objects/eggs/crocodilenile_egg/crocodilenile_egg.dds")
+}

@@ -304,6 +304,14 @@ impl AssetArchives {
                     .resolve_ui_reference_without_basename_fallback(from, relative)
                     .or_else(|| self.resolve_loose_reference(from, relative))
             })
+            .or_else(|| {
+                if !self.classic_edition {
+                    return None;
+                }
+                let alias = crate::original_game_asset_typo_fixups::corrected_classic_texture_path(reference)?;
+                self.files.resolve_ui_reference_without_basename_fallback(from, alias)
+                    .or_else(|| self.resolve_loose_reference(from, alias))
+            })
             .or_else(|| self.files.resolve_ui_reference(from, reference))
     }
 
@@ -879,6 +887,24 @@ pub(crate) mod tests {
         Err(std::io::Error::other(format!(
             "compatible image source did not load {expected:?}"
         )))
+    }
+
+    #[test]
+    fn classic_crocodile_egg_icon_alias_uses_exact_existing_texture() -> std::io::Result<()> {
+        let directory = TestDirectory::new()?;
+        let authored = "entities/objects/eggs/nilecrocodile_egg/nilecrocodile_egg.dds";
+        let actual = "entities/objects/eggs/crocodilenile_egg/crocodilenile_egg.dds";
+        let owner = Path::new("entities/objects/eggs/ai/crocodilenile_egg.xml");
+        let base = directory.archive("entities.z2f", &[(actual, b"egg")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base.clone()])?;
+        assert_eq!(archives.resolve_ui_reference(owner, authored), Some(PathBuf::from(actual)));
+        let patch = directory.archive("patch.z2f", &[(authored, b"icon")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base, patch])?;
+        assert_eq!(archives.resolve_ui_reference(owner, authored), Some(PathBuf::from(authored)));
+        let uc = directory.archive("x300_000.z2f", &[(actual, b"egg")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![uc])?;
+        assert!(archives.resolve_ui_reference(owner, authored).is_none());
+        Ok(())
     }
 
     #[test]
