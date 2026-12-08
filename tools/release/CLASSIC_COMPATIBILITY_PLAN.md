@@ -63,3 +63,13 @@ Continue with evidence-supported, bounded changes while tool access and context 
 - Original gate/crate/recyclables alias targets exist in the supplied inventory, but visual fidelity still needs runtime confirmation.
 - Next: inspect source-definition inheritance and authored need initialization against available animal XML; review staff/guest policy definitions. Defer deeper task semantics until actual .tsk/.beh source is available. Review existing native snapshot restoration separately from original save import.
 - All changes in this checkpoint are uncompiled and use skip-ci commits.
+
+## Review checkpoint — animal need initialization and updates
+
+- 9b00b3f / b00b13c: absolute reproduction need writes are applied in message order rather than converted to multiple deltas against the same initial value. Shared helper also handles other absolute needs; regression covers last-write-wins, trigger preservation and clamping.
+- 68ec641: threshold notification comparisons use the original Q16 value, not truncated permille, matching the existing trigger state boundaries. Added a fractional-boundary regression.
+- 228446e: old native snapshots missing reproduction need replay the initial welfare draws before sampling reproduction, without altering restored welfare values. Initialize the reproduction trigger from the sampled value. Clamp sampling bounds to canonical wellness range.
+- e1effd8: added both test-module filters to deferred classic regressions.
+- Evidence: these issues are identifiable from the existing canonical runtime contracts; no new claim of original-game behavior fidelity. Need timing, score policy and native task semantics remain unchanged.
+- Next: check species-definition inheritance and authored need coverage, then guest/staff policy and task lifecycle. Full original .tsk/.beh contents and actor-rich saves remain evidence gaps.
+- All checkpoint changes uncompiled, no CI requested.
