@@ -14,6 +14,7 @@ use openzt2_interface_state::persistence::{
 #[derive(Component)]
 pub(in crate::persistence) struct OriginalSavedGameCatalogueTask {
     profile: AssetId,
+    reload_requested: bool,
     task: Task<
         Result<
             super::original_saved_game_catalogue_reading::OriginalSavedGameCatalogueRead,
@@ -29,11 +30,19 @@ pub(in crate::persistence) fn begin_original_saved_game_catalogue_loading(
     profile: Res<ProfileOptions>,
     locations: Res<OriginalProfileSaveLocations>,
     sources: Option<Res<OriginalSavedGameSources>>,
-    tasks: Query<(), With<OriginalSavedGameCatalogueTask>>,
+    mut tasks: Query<&mut OriginalSavedGameCatalogueTask>,
     mut failures: MessageWriter<OriginalSavedGameCatalogueFailed>,
 ) {
-    let requested = requests.read().next().is_some() | selected.read().next().is_some();
-    if !requested || !tasks.is_empty() {
+    // Consume the entire request batch and coalesce refreshes received while
+    // a scan is running. A same-profile request can mean new saves appeared.
+    let requested = (requests.read().count() != 0) | (selected.read().count() != 0);
+    if !requested {
+        return;
+    }
+    if !tasks.is_empty() {
+        for mut task in &mut tasks {
+            task.reload_requested = true;
+        }
         return;
     }
     let Some(sources) = sources.as_deref().cloned() else {
@@ -45,6 +54,7 @@ pub(in crate::persistence) fn begin_original_saved_game_catalogue_loading(
     let locations = (*locations).clone();
     commands.spawn(OriginalSavedGameCatalogueTask {
         profile: profile.profile_identifier,
+        reload_requested: false,
         task: IoTaskPool::get().spawn(async move {
             super::original_saved_game_catalogue_reading::read_original_saved_game_catalogue(
                 &locations, &sources,
@@ -70,7 +80,7 @@ pub(in crate::persistence) fn complete_original_saved_game_catalogue_loading(
             continue;
         };
         commands.entity(entity).despawn();
-        if task.profile != profile.profile_identifier {
+        if task.reload_requested || task.profile != profile.profile_identifier {
             reload.write(LoadSaveSlotCatalogue);
             continue;
         }
