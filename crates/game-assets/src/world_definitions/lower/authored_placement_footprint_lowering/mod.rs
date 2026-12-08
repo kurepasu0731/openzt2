@@ -301,8 +301,8 @@ pub(super) fn authored_footprint_dimensions(
         .filter_map(|placement| find_descendant(placement, name))
         .collect::<Vec<_>>();
     let dimension = |attribute: &str| {
-        let authored = local.attribute_named_any(&[attribute]).or_else(|| {
-            inherited.iter().find_map(|footprint| footprint.attribute_named_any(&[attribute]))
+        let authored = footprint_dimension_text(local, attribute).or_else(|| {
+            inherited.iter().find_map(|footprint| footprint_dimension_text(footprint, attribute))
         });
         authored
             .and_then(parse_blue_fang_source_numeric_lexeme::<f32>)
@@ -322,6 +322,17 @@ pub(super) fn authored_footprint_dimensions(
     Ok(Some(
         [dimension("width")?, dimension("height")?].map(|tiles| tiles * AUTHORED_FOOTPRINT_TILE_M),
     ))
+}
+
+// The original GildedStatue uses child elements for the dimensions.
+// Preserve an explicit empty value so it fails validation rather than
+// silently inheriting an ancestor's value.
+fn footprint_dimension_text<'a>(node: &'a OrderedSourceDocumentNode, name: &str) -> Option<&'a str> {
+    node.attribute_named_any(&[name]).or_else(|| {
+        node.element_children()
+            .find(|child| child.name.eq_ignore_ascii_case(name))
+            .map(|child| child.first_text().unwrap_or(""))
+    })
 }
 
 const AUTHORED_FOOTPRINT_TILE_M: f32 = 2.0;
@@ -452,5 +463,31 @@ mod classic_inherited_footprint_tests {
         // An entirely absent local footprint keeps the existing automatic
         // footprint policy; the repair only affects partial declarations.
         assert_eq!(dimensions("Absent").unwrap(), None);
+    }
+}
+
+#[cfg(test)]
+mod classic_child_footprint_tests {
+    use super::*;
+    use crate::source_document::{
+        blue_fang_source_document_parsing::parse_blue_fang_source_document,
+        path::AssetPath,
+        resolved_source_record_index::SourceIndex,
+    };
+
+    #[test]
+    fn child_dimensions_match_attribute_dimensions() {
+        let documents = [
+            ("entities/child.xml", r#"<BFTypedBinder binderType="Child"><shared><ZTPlacementData><cfootprint><width>0</width><height>0</height></cfootprint><dfootprint><width>1</width><height>1</height></dfootprint></ZTPlacementData></shared></BFTypedBinder>"#),
+            ("entities/attribute.xml", r#"<BFTypedBinder binderType="Attribute"><shared><ZTPlacementData><cfootprint width="0" height="0"/><dfootprint width="1" height="1"/></ZTPlacementData></shared></BFTypedBinder>"#),
+            ("entities/bad.xml", r#"<BFTypedBinder binderType="Bad"><shared><ZTPlacementData><cfootprint><width/><height>1</height></cfootprint></ZTPlacementData></shared></BFTypedBinder>"#),
+        ].map(|(path, xml)| parse_blue_fang_source_document(AssetPath::new(path), xml.as_bytes()).unwrap());
+        let index = SourceIndex::build(&documents).unwrap();
+        for name in ["Child", "Attribute"] {
+            let record = index.find(name).unwrap();
+            assert_eq!(authored_footprint_dimensions(&record, "cfootprint").unwrap(), Some([0.0, 0.0]));
+            assert_eq!(authored_footprint_dimensions(&record, "dfootprint").unwrap(), Some([2.0, 2.0]));
+        }
+        assert!(authored_footprint_dimensions(&index.find("Bad").unwrap(), "cfootprint").is_err());
     }
 }

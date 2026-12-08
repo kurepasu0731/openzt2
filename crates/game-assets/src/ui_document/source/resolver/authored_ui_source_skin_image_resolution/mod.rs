@@ -217,6 +217,14 @@ pub(super) fn apply_authored_selected_skin_replacements_to_source_documents(
                     .iter()
                     .find(|candidate| candidate.name.eq_ignore_ascii_case(wanted))
             });
+            // Classic main-menu and loading skins contain themes only.
+            // A missing theme choice must still select a coherent authored
+            // set instead of leaving every image in the background empty.
+            let themed = themed.or_else(|| {
+                (skin.replacements.is_empty() && theme.is_none())
+                    .then(|| skin.themes.iter().find(|theme| !theme.replacements.is_empty()))
+                    .flatten()
+            });
             let replacements = themed
                 .map(|theme| theme.replacements.as_slice())
                 .unwrap_or(skin.replacements.as_slice());
@@ -247,6 +255,22 @@ pub(super) fn apply_authored_selected_skin_replacements_to_source_documents(
         let changed = sources
             .values_mut()
             .map(|source| {
+                // The classic main menu repeats "background graphic 1"
+                // inside its foreground panel. Only the backdrop's copy
+                // belongs to the six-image theme; keep the panel artwork.
+                if owner == "ui/layout/mainmenu.xml"
+                    && replacement.target_name.to_ascii_lowercase().starts_with("background graphic ")
+                {
+                    if let Some(backdrop) = source.root.children.iter_mut().find(|child| {
+                        child.name.as_deref().is_some_and(|name| name.eq_ignore_ascii_case("back ground pieces"))
+                    }) {
+                        return apply_authored_skin_replacement_to_source_node(
+                            backdrop,
+                            &replacement.target_name,
+                            replacement.image.as_ref().expect("fixed replacement"),
+                        );
+                    }
+                }
                 apply_authored_skin_replacement_to_source_node(
                     &mut source.root,
                     &replacement.target_name,
@@ -314,4 +338,37 @@ fn apply_authored_skin_replacement_to_source_node(
             .iter_mut()
             .map(|child| apply_authored_skin_replacement_to_source_node(child, target, image))
             .sum::<usize>()
+}
+
+#[cfg(test)]
+mod classic_theme_fallback_tests {
+    use super::*;
+    use crate::source_document::blue_fang_source_document_parsing::parse_blue_fang_source_document;
+
+    #[test]
+    fn theme_only_menu_uses_first_theme_without_overwriting_foreground() {
+        let document = parse_blue_fang_source_document(
+            AssetPath::new("ui/layout/mainmenu.xml"),
+            br#"<UILayout name="Menu"><children>
+                <UILayout name="back ground pieces"><children><UIStatic name="background graphic 1"><UIAspect><default image=""/></UIAspect></UIStatic></children></UILayout>
+                <UILayout name="Foreground"><children><UIStatic name="background graphic 1"><UIAspect><default image="ui/panel.dds"/></UIAspect></UIStatic></children></UILayout>
+            </children><replacement><skin name="Theme"><theme name="First"><replace name="background graphic 1" image="ui/first.dds"/></theme><theme name="Second"><replace name="background graphic 1" image="ui/second.dds"/></theme></skin></replacement></UILayout>"#,
+        ).unwrap();
+        let path = document.path.key();
+        let images = BTreeMap::from([
+            ("*\0ui/first.dds".to_owned(), "ui/first.dds".to_owned()),
+            ("*\0ui/second.dds".to_owned(), "ui/second.dds".to_owned()),
+        ]);
+        for (theme, expected) in [(None, "ui/first.dds"), (Some("Second"), "ui/second.dds")] {
+            let mut sources = BTreeMap::from([(path.clone(), SourceUiDocument::parse(&document))]);
+            apply_authored_selected_skin_replacements_to_source_documents(
+                &mut sources, &[path.clone()], theme, &images,
+            ).unwrap();
+            let root = &sources[&path].root;
+            let image = |index: usize| root.children[index].children[0].aspect.as_ref()
+                .unwrap().default.as_ref().unwrap().image.as_ref().unwrap().key();
+            assert_eq!(image(0), expected);
+            assert_eq!(image(1), "ui/panel.dds");
+        }
+    }
 }
