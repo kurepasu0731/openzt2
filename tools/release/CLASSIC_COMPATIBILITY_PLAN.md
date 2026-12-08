@@ -102,3 +102,12 @@ Continue with evidence-supported, bounded changes while tool access and context 
 - a2e6824: check world membership and crate status before acquiring timed service capacity. Added reservation regression and updated existing fixtures.
 - 4267e40: register the economy crate and relevant test filters for the next explicitly requested build.
 - Remaining: audit immediate customer despawn (removed components may no longer expose reservation data), facility replacement/inventory reconciliation, guest exit lifecycle, and staff request coalescing. Changes here cover live customer cancellation, not every destructive removal path. All changes uncompiled; no build or CI dispatch requested.
+
+## Review checkpoint — direct removal, gate payments and staff request indexing
+
+- 95cabd4: add a Despawn<ServiceReservation> observer to release stock/capacity when a customer is deleted directly, and remove its pending payment operation. Ordinary completion/cancellation removes the reservation before despawn. The pinned Bevy revision's lifecycle definitions explicitly expose this event before component removal. Added a direct deletion/normal cancellation regression; runtime observer ordering remains unverified.
+- 68e9ae9: authenticate gate-payment operations against the guest's current arriving phase and world membership before any balance changes. Reject competing admission operations for an already-paid guest in the same settlement batch. Other admission-kind transactions without a gate-operation owner keep their existing semantics. Added regression with stale phase, stale world and duplicate operations.
+- 488eec0: index existing valid staff requests once per nonempty batch rather than scanning them for each incoming request. Cross-world stale jobs cannot suppress a replacement; preserve first-seen spawn order, per-token coalescing and max urgency. Added regression.
+- Register gate and staff regression filters; the direct-despawn test is covered by the existing classic_service_cancellation_tests filter.
+- Still unresolved: exact finance counting of visitors refused entry versus admitted visitors, and facility inventory reconciliation after definition replacement. Admission/exit save-state schema and guest departure consumers require review before changes. No claim that all lifecycle paths are repaired.
+- Next: review guest departure accounting and then construction/terrain placement validation. Prioritize the classic map load/runtime path when runtime becomes available. No builds or compiled tests run.
