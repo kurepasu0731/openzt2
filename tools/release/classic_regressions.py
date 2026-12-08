@@ -19,6 +19,7 @@ FILTERS = {
         "direct_and_wrapped_saved_contexts_produce_the_same_map_metadata",
         "classic_japanese_locale_tests",
         "classic_gameplay_cursor_tests",
+        "classic_cursor_string_type_lowers_to_existing_cursor_action",
         "classic_inherited_footprint_tests",
         "classic_child_footprint_tests",
         "classic_gate_post_model_aliases_preserve_exact_winners",

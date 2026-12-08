@@ -147,3 +147,49 @@ fn answering_the_sale_confirmation_closes_the_confirmation_document() {
     assert!(hides_dialog(cancel));
     assert_eq!(sells(cancel), 0);
 }
+
+#[test]
+fn classic_cursor_string_type_lowers_to_existing_cursor_action() {
+    use super::authored_ui_document_lowering::UiResolvedDependencies;
+    let path = "ui/layout/shell.xml";
+    let cursor = "ui/cursor/wait.cur";
+    let lower = |attribute: &str, string: &str| {
+        let source = format!(
+            r#"<UILayout name="shell"><UIRegion w="1024" h="768"/><children>
+                <UIButton name="Options"><activate>
+                    <event msg="UI_SETCURSOR" {attribute} {string}/>
+                    <event msg="UI_SETCURSOR"/>
+                </activate></UIButton>
+            </children></UILayout>"#
+        );
+        let parsed = parse_blue_fang_source_document(AssetPath::new(path), source.as_bytes()).unwrap();
+        let mut dependencies = UiResolvedDependencies::default();
+        dependencies.images.insert(format!("*\0{cursor}"), cursor.to_owned());
+        lower_ui_document(&AuthoredUiDocument {
+            virtual_path: path.into(),
+            id: AssetId::default(),
+            role: UiDocumentRole::InGameHud,
+            source: SourceUiDocument::parse(&parsed),
+            templates: Default::default(),
+            image_selections: Vec::new(),
+            interaction_cursors: None,
+            placement_preview: None,
+            role_targets: Default::default(),
+            resolved_dependencies: dependencies,
+        })
+    };
+    for attribute in [r#"type="BFString""#, r#"data="BFString""#, ""] {
+        let document = lower(attribute, r#"string="ui/cursor/wait.cur""#).unwrap();
+        let actions = node_actions(&document, "Options");
+        let cursors: Vec<_> = actions.iter().filter_map(|action| match action {
+            UiActionRecord::Presentation(record) => match &record.action {
+                UiPresentationAction::SetTargetNodeCursor { cursor_asset, .. } => Some(*cursor_asset),
+                _ => None,
+            },
+            _ => None,
+        }).collect();
+        assert_eq!(cursors, vec![AssetId::from_virtual_path(cursor), AssetId::default()]);
+    }
+    assert!(lower(r#"type="BFInteger""#, r#"string="ui/cursor/wait.cur""#).is_err());
+    assert!(lower(r#"type="BFString""#, "").is_err());
+}

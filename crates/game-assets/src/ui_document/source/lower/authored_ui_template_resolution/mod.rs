@@ -928,7 +928,13 @@ pub(super) fn validate_event_payload(
                 && object.key.as_deref().is_some()
                 && object.value.as_deref().is_some()
         });
-    let typed_event_type = event.message == "UI_SEND_TEXT" && event.event_type.is_some();
+    // The original base-game patch's shell uses type="BFString" for
+    // UI_SETCURSOR, while other layouts use data="BFString". Both carry
+    // the same string cursor path already handled by typed lowering.
+    let typed_event_type = (event.message == "UI_SEND_TEXT" && event.event_type.is_some())
+        || (event.message == "UI_SETCURSOR"
+            && event.event_type.as_deref() == Some("BFString")
+            && event.string.as_deref().is_some_and(|path| !path.trim().is_empty()));
     let typed_photo_attribute = event.message == "ZT_SET_USER_ATTRIBUTE"
         && event.key.as_deref() == Some("photohelpshown")
         && event.val.as_deref().and_then(parse_bool) == Some(true);
