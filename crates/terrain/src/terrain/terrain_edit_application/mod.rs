@@ -90,8 +90,7 @@ pub(super) fn apply_committed_terrain_sample_deltas_and_publish_changed_regions(
                 break;
             };
             let expected = chunk.side as usize * chunk.side as usize;
-            let area = terrain_sample_rectangle_length(delta.min, delta.max);
-            if area != Some(delta.before.len()) || delta.before.len() != delta.after.len() {
+            if !terrain_delta_fits_chunk(delta, chunk.side) {
                 valid = false;
                 break;
             }
@@ -182,6 +181,14 @@ pub(super) fn apply_committed_terrain_sample_deltas_and_publish_changed_regions(
             accepted: true,
         });
     }
+}
+
+/// A correctly sized rectangle may still run past the row or chunk boundary.
+/// Reject it before applying any terrain or water edits in the transaction.
+fn terrain_delta_fits_chunk(delta: &TerrainEditDelta, side: u16) -> bool {
+    delta.max.cmplt(UVec2::splat(u32::from(side))).all()
+        && terrain_sample_rectangle_length(delta.min, delta.max) == Some(delta.before.len())
+        && delta.before.len() == delta.after.len()
 }
 
 pub(super) fn apply_water_region_edit_changes(
@@ -292,5 +299,37 @@ pub(super) fn apply_validated_terrain_edit_delta_and_publish_changed_region(
             min: delta.min,
             max: delta.max,
         });
+    }
+}
+
+#[cfg(test)]
+mod classic_terrain_delta_bounds_tests {
+    use super::*;
+    use openzt2_zoo_state::terrain::terrain_edit_data_types::TerrainSample;
+
+    #[test]
+    fn sized_rectangles_must_still_fit_the_chunk_on_both_axes() {
+        let mut delta = TerrainEditDelta {
+            chunk: TerrainChunkId(1),
+            min: UVec2::new(2, 2), max: UVec2::new(3, 3),
+            before: vec![TerrainSample::default(); 4].into_boxed_slice(),
+            after: vec![TerrainSample::default(); 4].into_boxed_slice(),
+        };
+        assert!(terrain_delta_fits_chunk(&delta, 4));
+        for (min, max) in [
+            (UVec2::new(3, 0), UVec2::new(4, 1)),
+            (UVec2::new(0, 3), UVec2::new(1, 4)),
+            (UVec2::new(4, 4), UVec2::new(5, 5)),
+            (UVec2::new(3, 3), UVec2::new(2, 2)),
+        ] {
+            delta.min = min;
+            delta.max = max;
+            assert!(!terrain_delta_fits_chunk(&delta, 4));
+        }
+        delta.min = UVec2::ZERO;
+        delta.max = UVec2::ONE;
+        assert!(!terrain_delta_fits_chunk(&delta, 0));
+        delta.after = vec![TerrainSample::default(); 3].into_boxed_slice();
+        assert!(!terrain_delta_fits_chunk(&delta, 4));
     }
 }
