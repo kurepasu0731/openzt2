@@ -109,11 +109,19 @@ pub fn classic_missing_audio_variant(path: &str) -> Option<&'static str> {
     ].into_iter().find_map(|(authored, available)| path.eq_ignore_ascii_case(authored).then_some(available))
 }
 
-/// The original egg purchase icon reverses the species name in its path.
+/// Classic texture aliases are limited to known assets. The original small
+/// and large transport crate definitions reference absent scenery icons;
+/// the base archives include a single shared crate icon.
 pub fn corrected_classic_texture_path(path: &str) -> Option<&'static str> {
-    path.replace('\\', "/")
-        .eq_ignore_ascii_case("entities/objects/eggs/nilecrocodile_egg/nilecrocodile_egg.dds")
-        .then_some("entities/objects/eggs/crocodilenile_egg/crocodilenile_egg.dds")
+    let path = path.replace('\\', "/");
+    [
+        ("entities/objects/eggs/nilecrocodile_egg/nilecrocodile_egg.dds",
+         "entities/objects/eggs/crocodilenile_egg/crocodilenile_egg.dds"),
+        ("entities/objects/scenery/crate_small_df/crate_small_df_icon.tga",
+         "ui/shared/crateicon.dds"),
+        ("entities/objects/scenery/crate_large_df/crate_large_df_icon.tga",
+         "ui/shared/crateicon.dds"),
+    ].into_iter().find_map(|(authored, available)| path.eq_ignore_ascii_case(authored).then_some(available))
 }
 
 #[cfg(test)]
