@@ -303,10 +303,12 @@ jobs:
           retention-days: 14
       - name: Upload classic compiler timings
         if: always() && github.ref_name == 'classic-base-game-support' && matrix.id == 'windows-amd64'
+        # Diagnostics must not invalidate a successful package or prevent cache saving.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: openzt2-classic-compiler-timings
-          path: ${{ env.OPENZT2_CARGO_CACHE_TARGET }}/cargo-timings/cargo-timing-*.html
+          path: ${{ runner.temp }}/cargo-targets/openzt2-reimplementation/cargo-timings/cargo-timing-*.html
           if-no-files-found: warn
           retention-days: 7
       - name: Preserve Windows packages after installer failure
