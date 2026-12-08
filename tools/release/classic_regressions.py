@@ -25,6 +25,7 @@ FILTERS = {
         "classic_model_alias_tests",
         "classic_archive_byte_cache_tracks_overlay_revision",
         "classic_loose_source_reads_do_not_cache_outdated_contents",
+        "classic_exact_loose_source_shadows_archive_basename_alias",
         "classic_texture_alias_tests",
         "classic_observed_model_aliases_preserve_exact_winners",
         "classic_crocodile_egg_icon_alias_uses_exact_existing_texture",
@@ -75,6 +76,7 @@ FILTERS = {
     "openzt2_zoo_state": (
         "classic_guest_range_tests",
         "classic_guest_memory_capacity_tests",
+        "classic_finance_history_rejects_backward_months_and_negative_visitors",
     ),
     "openzt2_visitors": (
         "guest_arrival_grid_tests",
