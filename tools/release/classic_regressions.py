@@ -89,6 +89,14 @@ FILTERS = {
         "deleted_assignment_relationships_are_cleared",
         "missing_staff_releases_assignment_and_preserves_live_request",
     ),
+    "openzt2_economy": (
+        "classic_service_cancellation_tests",
+        "classic_service_payment_ownership_tests",
+        "classic_timed_service_settlement_requires_current_reservation_and_live_facility",
+        "behavior_owned_service_reservation_gate_tests",
+        "behavior_owned_service_settlement_gate_tests",
+        "repeated_transaction_operation_is_settled_exactly_once",
+    ),
     "openzt2_visitors": (
         "guest_arrival_grid_tests",
         "guest_arrival_eligibility_tests",
