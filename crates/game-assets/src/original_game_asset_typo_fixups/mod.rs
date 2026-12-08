@@ -91,6 +91,10 @@ pub fn corrected_classic_model_path(path: &str) -> Option<&'static str> {
         // jungle fence has the same theme and broken-fence definition.
         ("entities/objects/fences/junglefencegate_jt/junglefencegate_jt_post.nif",
          "entities/objects/fences/junglefence_jt/junglefence_jt_post.nif"),
+        // Staff and post-rail gates share the authored broken fence type,
+        // and the post-rail gate references the staff gate's purchase icon.
+        ("entities/objects/fences/staffgate_df/staffgate_df_post.nif",
+         "entities/objects/fences/postrailgate_df/postrailgate_df_post.nif"),
         // The classic biome definition includes an A suffix absent from the archive.
         ("biomes/z_detail/tropicalrainforest/detailsmallrocka_rainforest.nif",
          "biomes/z_detail/tropicalrainforest/detailsmallrock_rainforest.nif"),
@@ -142,6 +146,15 @@ mod classic_model_alias_tests {
             Some("biomes/z_detail/tropicalrainforest/detailsmallrock_rainforest.nif"),
         );
         assert_eq!(corrected_classic_model_path("biomes/z_detail/tropicalrainforest/detailsmallrockb_rainforest.nif"), None);
+    }
+
+    #[test]
+    fn staff_gate_fallback_is_limited_to_the_missing_post() {
+        assert_eq!(
+            corrected_classic_model_path("entities/objects/fences/staffgate_df/staffgate_df_post.nif"),
+            Some("entities/objects/fences/postrailgate_df/postrailgate_df_post.nif"),
+        );
+        assert_eq!(corrected_classic_model_path("entities/objects/fences/staffgate_df/staffgate_df_anim.nif"), None);
     }
 
     #[test]
