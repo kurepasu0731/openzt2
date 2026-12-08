@@ -73,3 +73,13 @@ Continue with evidence-supported, bounded changes while tool access and context 
 - Evidence: these issues are identifiable from the existing canonical runtime contracts; no new claim of original-game behavior fidelity. Need timing, score policy and native task semantics remain unchanged.
 - Next: check species-definition inheritance and authored need coverage, then guest/staff policy and task lifecycle. Full original .tsk/.beh contents and actor-rich saves remain evidence gaps.
 - All checkpoint changes uncompiled, no CI requested.
+
+## Review checkpoint — staff assignment and job ownership
+
+- ef0e4ed: clear staff assignment area/target relationships that belong to a different world, preserving valid same-world relationships. Regression added.
+- 8bb8303: staff job claims require job, target and worker to share the same world; spatial proximity alone cannot qualify a worker.
+- 639eb47: cancellation detects world changes; invalid reciprocal claims release the worker while preserving a valid request, and a request whose target changes worlds is removed. Regression covers both paths. Legacy test jobs without membership retain prior cleanup behavior.
+- adc11c9: zoo-staff now has explicit deferred regression filters rather than compile-only coverage.
+- Reviewed guest target indexing and task-target loss. Selection is world-indexed, but execution-time target ownership needs further review; no visitor changes in this checkpoint.
+- Reviewed species need inheritance. Optional reproduction currently discards all lowering errors; distinguish absent optional data from malformed authored data in a future review, after checking original XML. Do not infer inheritance semantics without evidence.
+- Next: guest target lifecycle / service transactions, staff job request index and cancellation timing, then species inheritance verification. No build or compiled tests requested; cross-world behavior requires runtime validation.
