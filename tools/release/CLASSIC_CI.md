@@ -10,7 +10,7 @@ Manual workflow dispatch on classic-base-game-support defaults to the same
 fast Windows build; enable classic_full for full verification. Other branches
 and tags retain their release packaging behavior.
 
-Both classic modes compile all seven regression harnesses and the staff test
+Both classic modes compile all selected regression harnesses and the staff test
 target in one Cargo invocation, run every required filter separately, and
 fail on nonzero exit status or a filter with no passing tests. The fast
 profile uses opt-level 2, 16 codegen units, and no LTO. It creates the usual

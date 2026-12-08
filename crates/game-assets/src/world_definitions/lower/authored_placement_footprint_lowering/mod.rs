@@ -153,9 +153,9 @@ pub(super) fn bind_authored_placeable(
     output: &mut WorldDefinitionLoweringTables,
 ) -> Result<u32, BindError> {
     let placement_data = record.descendant_named("ZTPlacementData");
-    let authored_cardinal = authored_footprint_dimensions(placement_data, "cfootprint")
+    let authored_cardinal = authored_footprint_dimensions(record, "cfootprint")
         .map_err(|error| BindError::record(record, error.message))?;
-    let authored_diagonal = authored_footprint_dimensions(placement_data, "dfootprint")
+    let authored_diagonal = authored_footprint_dimensions(record, "dfootprint")
         .map_err(|error| BindError::record(record, error.message))?;
     let authored_grid = |dimensions: [f32; 2]| dimensions.map(|value| value.ceil() as i16);
     let authored_pivot =
@@ -284,14 +284,26 @@ pub(super) fn bind_authored_placeable(
 }
 
 pub(super) fn authored_footprint_dimensions(
-    placement: Option<&'_ OrderedSourceDocumentNode>,
+    record: &RecordView<'_, '_>,
     name: &str,
 ) -> Result<Option<[f32; 2]>, BindError> {
-    let Some(footprint) = placement.and_then(|placement| find_descendant(placement, name)) else {
+    // The nearest binder owns the footprint declaration. A partial local
+    // override may inherit omitted dimensions from its type ancestors, just
+    // as other ZTPlacementData attributes do. Never replace an explicitly
+    // malformed dimension, and do not invent a missing extent.
+    let Some(local) = record.descendant_named("ZTPlacementData")
+        .and_then(|placement| find_descendant(placement, name))
+    else {
         return Ok(None);
     };
+    let inherited = authored_type_family_components(record, "ZTPlacementData")
+        .into_iter()
+        .filter_map(|placement| find_descendant(placement, name))
+        .collect::<Vec<_>>();
     let dimension = |attribute: &str| {
-        let authored = footprint.attribute_named_any(&[attribute]);
+        let authored = local.attribute_named_any(&[attribute]).or_else(|| {
+            inherited.iter().find_map(|footprint| footprint.attribute_named_any(&[attribute]))
+        });
         authored
             .and_then(parse_blue_fang_source_numeric_lexeme::<f32>)
             .filter(|value| {
@@ -411,5 +423,34 @@ mod footprint_diagnostic_tests {
         assert_eq!(error.virtual_path, "entities/test.xml");
         assert!(error.message.contains("cfootprint has invalid authored width: \"invalid\""));
         assert!(tables.document.placeables.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod classic_inherited_footprint_tests {
+    use super::*;
+    use crate::source_document::{
+        blue_fang_source_document_parsing::parse_blue_fang_source_document,
+        path::AssetPath,
+        resolved_source_record_index::SourceIndex,
+    };
+
+    #[test]
+    fn partial_dimensions_use_only_authored_ancestor_values() {
+        let documents = [
+            ("entities/base.xml", r#"<BFTypedBinder binderType="Base" abstract="true"><shared><ZTPlacementData><cfootprint width="2" height="3"/></ZTPlacementData></shared></BFTypedBinder>"#),
+            ("entities/child.xml", r#"<BFTypedBinder binderType="Child"><types><entity><Base><Child/></Base></entity></types><shared><ZTPlacementData><cfootprint height="4"/></ZTPlacementData></shared></BFTypedBinder>"#),
+            ("entities/invalid.xml", r#"<BFTypedBinder binderType="Invalid"><types><entity><Base><Invalid/></Base></entity></types><shared><ZTPlacementData><cfootprint width="bad" height="4"/></ZTPlacementData></shared></BFTypedBinder>"#),
+            ("entities/incomplete.xml", r#"<BFTypedBinder binderType="Incomplete"><shared><ZTPlacementData><cfootprint height="4"/></ZTPlacementData></shared></BFTypedBinder>"#),
+            ("entities/absent.xml", r#"<BFTypedBinder binderType="Absent"><types><entity><Base><Absent/></Base></entity></types></BFTypedBinder>"#),
+        ].map(|(path, xml)| parse_blue_fang_source_document(AssetPath::new(path), xml.as_bytes()).unwrap());
+        let index = SourceIndex::build(&documents).unwrap();
+        let dimensions = |key| authored_footprint_dimensions(&index.find(key).unwrap(), "cfootprint");
+        assert_eq!(dimensions("Child").unwrap(), Some([4.0, 8.0]));
+        assert!(dimensions("Invalid").is_err());
+        assert!(dimensions("Incomplete").is_err());
+        // An entirely absent local footprint keeps the existing automatic
+        // footprint policy; the repair only affects partial declarations.
+        assert_eq!(dimensions("Absent").unwrap(), None);
     }
 }
