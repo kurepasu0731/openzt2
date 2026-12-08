@@ -519,3 +519,28 @@ fn classic_staff_assignments_clear_cross_world_relationships_only() {
     app.update();
     assert_eq!(app.world().get::<StaffAssignment>(staff), Some(&StaffAssignment::default()));
 }
+
+#[test]
+fn classic_staff_job_releases_cross_world_claim_but_preserves_live_request() {
+    let mut app = App::new();
+    app.add_message::<CancelStaffJobRequest>()
+        .add_message::<StaffJobCancelled>()
+        .add_systems(Update, cancel_requested_jobs_and_jobs_with_invalid_world_relations);
+    let root = app.world_mut().spawn_empty().id();
+    let other_root = app.world_mut().spawn_empty().id();
+    let target = app.world_mut().spawn(WorldMember { root }).id();
+    let staff = app.world_mut().spawn((Staff, WorldMember { root: other_root })).id();
+    let job = app.world_mut().spawn((
+        StaffJob { kind: StaffJobKind::Feed, target, urgency: 1, token: None },
+        WorldMember { root }, JobClaim { staff },
+    )).id();
+    app.world_mut().entity_mut(staff).insert(CurrentJob { job });
+    app.update();
+    assert!(app.world().get::<StaffJob>(job).is_some());
+    assert!(app.world().get::<JobClaim>(job).is_none());
+    assert!(app.world().get::<CurrentJob>(staff).is_none());
+    assert!(app.world().get::<AvailableForWork>(staff).is_some());
+    app.world_mut().entity_mut(target).insert(WorldMember { root: other_root });
+    app.update();
+    assert!(app.world().get_entity(job).is_err());
+}

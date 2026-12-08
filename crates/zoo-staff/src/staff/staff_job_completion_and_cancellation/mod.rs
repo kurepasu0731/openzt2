@@ -53,7 +53,7 @@ pub fn cancel_requested_jobs_and_jobs_with_invalid_world_relations(
         Option<&AppliedHabitatWasteCleanup>,
     )>,
     staff: Query<(Entity, Option<&CurrentJob>), With<Staff>>,
-    world_members: Query<(), With<WorldMember>>,
+    world_members: Query<&WorldMember>,
     dead_animals: Query<(), With<Dead>>,
     mut cancelled_jobs: MessageWriter<StaffJobCancelled>,
     mut explicitly_requested_jobs: Local<HashSet<Entity>>,
@@ -61,8 +61,10 @@ pub fn cancel_requested_jobs_and_jobs_with_invalid_world_relations(
     explicitly_requested_jobs.clear();
     explicitly_requested_jobs.extend(cancellation_requests.read().map(|request| request.job));
     for (job_entity, job, claim, behavior, applied_cleanup) in &jobs {
-        let target_is_live = world_members.get(job.target).is_ok()
-            && !(job.kind == StaffJobKind::Treat && dead_animals.contains(job.target));
+        let job_world = world_members.get(job_entity).ok();
+        let target_is_live = world_members.get(job.target).is_ok_and(|target_world| {
+            job_world.is_none_or(|job_world| job_world.root == target_world.root)
+        }) && !(job.kind == StaffJobKind::Treat && dead_animals.contains(job.target));
         let target_was_consumed = job.kind == StaffJobKind::CleanHabitat
             && claim.is_some()
             && applied_cleanup.is_some_and(|applied| {
@@ -71,6 +73,9 @@ pub fn cancel_requested_jobs_and_jobs_with_invalid_world_relations(
         let claimed_staff_is_valid = claim.is_none_or(|claim| {
             staff.get(claim.staff).is_ok_and(|(_, current_job)| {
                 current_job.is_some_and(|current_job| current_job.job == job_entity)
+                    && job_world.is_none_or(|job_world| {
+                        world_members.get(claim.staff).is_ok_and(|staff_world| staff_world.root == job_world.root)
+                    })
             })
         });
         if target_is_live
@@ -80,6 +85,17 @@ pub fn cancel_requested_jobs_and_jobs_with_invalid_world_relations(
             commands
                 .entity(job_entity)
                 .remove::<(JobClaim, StaffJobBehaviorTask, JobProgress)>();
+            // A live worker with an invalid world relationship still owns
+            // its reciprocal CurrentJob. Release that side as well.
+            if let Some(claim) = claim {
+                if staff.get(claim.staff).is_ok_and(|(_, current)| current.is_some_and(|current| current.job == job_entity)) {
+                    commands.entity(claim.staff).remove::<(
+                        CurrentJob, BehaviorTaskExecutionState,
+                        PendingBehaviorAnimationClipCompletion, PendingBehaviorDockingCompletion,
+                        PendingBehaviorMoveCompletion, PendingBehaviorTaskFailure, Destination, Docking,
+                    )>().insert(AvailableForWork);
+                }
+            }
             continue;
         }
         if (target_is_live || target_was_consumed)
