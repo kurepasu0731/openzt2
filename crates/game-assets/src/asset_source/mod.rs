@@ -244,6 +244,15 @@ impl AssetArchives {
         self.files
             .resolve_model_reference(from, reference)
             .or_else(|| self.resolve_loose_reference(from, reference))
+            .or_else(|| {
+                let alias = self.classic_model_alias(reference)?;
+                self.files.resolve_model_reference(from, alias)
+                    .or_else(|| self.resolve_loose_reference(from, alias))
+            })
+    }
+
+    fn classic_model_alias(&self, reference: &str) -> Option<&'static str> {
+        self.classic_edition.then(|| crate::original_game_asset_typo_fixups::corrected_classic_model_path(reference)).flatten()
     }
 
     pub fn resolve_model_reference_with_blue_fang_bfb_preference(
@@ -259,6 +268,12 @@ impl AssetArchives {
                 prefer_blue_fang_bfb,
             )
             .or_else(|| self.resolve_loose_reference(from, reference))
+            .or_else(|| {
+                let alias = self.classic_model_alias(reference)?;
+                self.files.resolve_model_reference_with_blue_fang_bfb_preference(
+                    from, alias, prefer_blue_fang_bfb,
+                ).or_else(|| self.resolve_loose_reference(from, alias))
+            })
     }
 
     pub fn resolve_model_texture_reference(&self, from: &Path, reference: &str) -> Option<PathBuf> {
@@ -856,6 +871,27 @@ pub(crate) mod tests {
         Err(std::io::Error::other(format!(
             "compatible image source did not load {expected:?}"
         )))
+    }
+
+    #[test]
+    fn classic_gate_post_model_aliases_preserve_exact_winners() -> std::io::Result<()> {
+        let directory = TestDirectory::new()?;
+        let authored = "entities/objects/fences/bamboogate_st/bamboogate_st_post.nif";
+        let actual = "entities/objects/fences/bamboogate_st/bamboo_st_post.nif";
+        let low_authored = "entities/objects/fences/lowbamboogate_st/lowbamboogate_st_post.nif";
+        let low_actual = "entities/objects/fences/lowbamboogate_st/lowbamboo_st_post.nif";
+        let owner = Path::new("entities/objects/fences/ai/bamboogate.xml");
+        let base = directory.archive("entities.z2f", &[(actual, b"post"), (low_actual, b"low post")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base.clone()])?;
+        assert_eq!(archives.resolve_model_reference(owner, authored), Some(PathBuf::from(actual)));
+        assert_eq!(archives.resolve_model_reference_with_blue_fang_bfb_preference(owner, low_authored, false), Some(PathBuf::from(low_actual)));
+        let patch = directory.archive("patch.z2f", &[(authored, b"exact post")])?;
+        let (_, patched) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base, patch])?;
+        assert_eq!(patched.resolve_model_reference(owner, authored), Some(PathBuf::from(authored)));
+        let uc = directory.archive("x300_000.z2f", &[(actual, b"post")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![uc])?;
+        assert!(archives.resolve_model_reference(owner, authored).is_none());
+        Ok(())
     }
 
     #[test]

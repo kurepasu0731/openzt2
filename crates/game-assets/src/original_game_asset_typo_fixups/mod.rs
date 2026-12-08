@@ -77,3 +77,16 @@ mod classic_audio_tests {
         assert_eq!(corrected_audio_numeric_value("entities/sound/other.xml", "mindist", "2ssss"), None);
     }
 }
+
+/// Original gate definitions name the gate-specific post, but the classic
+/// archives store the corresponding matching bamboo fence post in that folder.
+/// Restrict these aliases to observed names, not a generic fuzzy model lookup.
+pub fn corrected_classic_model_path(path: &str) -> Option<&'static str> {
+    let path = path.replace('\\', "/");
+    [
+        ("entities/objects/fences/bamboogate_st/bamboogate_st_post.nif",
+         "entities/objects/fences/bamboogate_st/bamboo_st_post.nif"),
+        ("entities/objects/fences/lowbamboogate_st/lowbamboogate_st_post.nif",
+         "entities/objects/fences/lowbamboogate_st/lowbamboo_st_post.nif"),
+    ].into_iter().find_map(|(authored, available)| path.eq_ignore_ascii_case(authored).then_some(available))
+}
