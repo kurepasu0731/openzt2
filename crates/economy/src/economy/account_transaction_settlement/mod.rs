@@ -1,5 +1,8 @@
 use bevy::{platform::collections::HashSet, prelude::*};
 use openzt2_world_state::simulation_time::simulation_clock_types::ZooCalendar;
+use openzt2_world_state::world_spawn::world_membership_types::WorldMember;
+use openzt2_world_state::world_spawn::world_entity_crating::WorldEntityIsCrated;
+use openzt2_game_data::world_definitions::facilities_and_maintenance::FacilityPaymentTrigger;
 use openzt2_zoo_state::behavior_task_execution_types::BehaviorTaskExecutionState;
 use openzt2_zoo_state::behavior_task_execution_types::PendingBehaviorTaskFailure;
 use openzt2_zoo_state::economy::general_economy_types::{
@@ -14,7 +17,8 @@ use super::{
     behavior_transaction_state::{
         BehaviorTransactionPayment, KeeperRefillPayment, PendingBehaviorTransaction,
     },
-    facility_economy_types::Wallet,
+    facility_economy_types::{Wallet, ServiceFacility},
+    service_types::{ServicePaymentPending, ServicePaymentInFlight, ServiceReservation, ServiceProgress},
     keeper_refill_settlement::KeeperRefillSettlement,
     money_types::Money,
     zoo_cash_types::{UnlimitedZooCash, ZooCash},
@@ -113,6 +117,7 @@ pub(super) fn settle_requested_account_transactions(
         Option<&BehaviorTransactionPayment>,
         Option<&KeeperRefillPayment>,
         Option<&GeneralEconomyTransaction>,
+        Option<&ServicePaymentPending>,
     )>,
     mut behavior_tasks: Query<
         (&mut BehaviorTaskExecutionState, &PendingBehaviorTransaction),
@@ -120,6 +125,8 @@ pub(super) fn settle_requested_account_transactions(
     >,
     mut operations_settled_this_tick: Local<HashSet<Entity>>,
     mut keeper_refills: KeeperRefillSettlement,
+    service_customers: Query<(&ServiceReservation, &ServiceProgress, &ServicePaymentInFlight, &WorldMember)>,
+    service_facilities: Query<(&ServiceFacility, &WorldMember), Without<WorldEntityIsCrated>>,
 ) {
     operations_settled_this_tick.clear();
     if let (Some(ledger), Some(calendar)) = (general_ledger.as_deref_mut(), calendar.as_deref()) {
@@ -135,7 +142,7 @@ pub(super) fn settle_requested_account_transactions(
         }
         if transaction_operations
             .get(request.operation)
-            .is_ok_and(|(settled, _, _, _)| settled.is_some())
+            .is_ok_and(|(settled, _, _, _, _)| settled.is_some())
             || !operations_settled_this_tick.insert(request.operation)
         {
             continue;
@@ -145,7 +152,7 @@ pub(super) fn settle_requested_account_transactions(
             // Authored payments are valid only while the originating instruction
             // still owns the request. Act -> Economy may cross a failure/restart.
             // Other producers retain their existing settlement contracts.
-            if let Ok((_, Some(owner), _, _)) = transaction_operations.get(request.operation) {
+            if let Ok((_, Some(owner), _, _, _)) = transaction_operations.get(request.operation) {
                 let valid = behavior_tasks
                     .get(owner.actor)
                     .is_ok_and(|(task, pending)| {
@@ -153,6 +160,29 @@ pub(super) fn settle_requested_account_transactions(
                             && pending.facility == owner.facility
                             && pending.transaction == owner.transaction
                             && pending.owns(task)
+                    });
+                if !valid {
+                    return Err(TransactionRejection::Cancelled);
+                }
+            }
+            // Timer-owned payments may settle only while the original
+            // reservation and operation still belong to the customer.
+            if let Ok((_, _, _, _, Some(payment))) = transaction_operations.get(request.operation) {
+                let valid = request.kind == super::account_transaction_types::TransactionKind::Service
+                    && request.debit == Account::Entity(payment.customer)
+                    && request.credit == Account::Zoo
+                    && request.subject == Some(payment.facility)
+                    && service_customers.get(payment.customer).is_ok_and(|(reservation, progress, in_flight, world)| {
+                        in_flight.0 == request.operation
+                            && reservation.facility == payment.facility
+                            && reservation.service == payment.service
+                            && progress.facility == payment.facility
+                            && progress.remaining_ticks == 0
+                            && service_facilities.get(payment.facility).is_ok_and(|(facility, target_world)| {
+                                target_world.root == world.root
+                                    && facility.definition == payment.service
+                                    && facility.payment_trigger == FacilityPaymentTrigger::TimedTicks
+                            })
                     });
                 if !valid {
                     return Err(TransactionRejection::Cancelled);
@@ -176,7 +206,7 @@ pub(super) fn settle_requested_account_transactions(
 
             let general_cash_change = if transaction_operations
                 .get(request.operation)
-                .is_ok_and(|(_, _, _, provenance)| provenance.is_some())
+                .is_ok_and(|(_, _, _, provenance, _)| provenance.is_some())
                 && general_ledger
                     .as_deref()
                     .is_some_and(|ledger| ledger.cash().is_some())
@@ -196,7 +226,7 @@ pub(super) fn settle_requested_account_transactions(
                 None
             };
 
-            if let Ok((_, Some(owner), Some(refill), _)) =
+            if let Ok((_, Some(owner), Some(refill), _, _)) =
                 transaction_operations.get(request.operation)
             {
                 let (mut task, _) = behavior_tasks

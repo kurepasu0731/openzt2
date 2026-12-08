@@ -304,3 +304,38 @@ fn source_global_operations_preserve_independent_ledger_and_atomic_replay() {
         Some(Money(i64::MAX))
     );
 }
+
+#[test]
+fn classic_timed_service_settlement_requires_current_reservation_and_live_facility() {
+    use openzt2_game_data::{AssetId, world_definitions::facilities_and_maintenance::FacilityPaymentTrigger};
+    use openzt2_world_state::world_spawn::world_membership_types::WorldMember;
+    use super::facility_economy_types::ServiceFacility;
+    use super::service_types::{ServiceReservation, ServiceProgress, ServicePaymentPending, ServicePaymentInFlight};
+    for case in 0..4 {
+        let mut app = create_application_with_account_transaction_settlement();
+        let root = app.world_mut().spawn_empty().id();
+        let other = app.world_mut().spawn_empty().id();
+        let service = AssetId::from_key("test:service");
+        let facility = app.world_mut().spawn((
+            WorldMember { root: if case == 3 { other } else { root } },
+            ServiceFacility { definition: service, capacity: 1, occupied: 1,
+                payment_trigger: FacilityPaymentTrigger::TimedTicks },
+        )).id();
+        let customer = app.world_mut().spawn((
+            Wallet(Money(500)), WorldMember { root },
+            ServiceReservation { facility, service, inventory_units: 0 },
+            ServiceProgress { facility, remaining_ticks: if case == 2 { 1 } else { 0 } },
+        )).id();
+        let operation = app.world_mut().spawn(ServicePaymentPending { customer, facility, service }).id();
+        let in_flight = if case == 1 { app.world_mut().spawn_empty().id() } else { operation };
+        app.world_mut().entity_mut(customer).insert(ServicePaymentInFlight(in_flight));
+        app.world_mut().write_message(TransactionRequest {
+            operation, debit: Account::Entity(customer), credit: Account::Zoo,
+            amount: Money(100), kind: TransactionKind::Service, subject: Some(facility),
+        });
+        app.update();
+        assert_eq!(app.world().get::<Wallet>(customer).unwrap().0, Money(if case == 0 { 400 } else { 500 }));
+        assert_eq!(app.world().resource::<ZooCash>().0, Money(if case == 0 { 1100 } else { 1000 }));
+        assert_eq!(app.world().resource::<Messages<TransactionRejected>>().len(), usize::from(case != 0));
+    }
+}
