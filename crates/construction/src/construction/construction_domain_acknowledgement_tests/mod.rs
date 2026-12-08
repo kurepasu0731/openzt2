@@ -243,3 +243,26 @@ fn partial_domain_failure_enters_typed_rollback() {
         EditApplication::InitialCommit
     );
 }
+
+#[test]
+fn classic_domain_acknowledgements_cannot_precede_payment_authorization() {
+    let mut app = construction_acknowledgement_test_application();
+    let transaction = spawn_applying_initial_commit(&mut app, [
+        DomainAckStatus::Pending, DomainAckStatus::NotExpected, DomainAckStatus::NotExpected,
+    ]);
+    app.world_mut().get_mut::<EditCommitProgress>(transaction).unwrap().phase =
+        EditCommitPhase::AwaitingEconomy;
+    app.world_mut().write_message(TerrainEditAcknowledged {
+        transaction, application: EditApplication::InitialCommit, accepted: true,
+    });
+    app.update();
+    assert_eq!(app.world().get::<EditCommitProgress>(transaction).unwrap().terrain, DomainAckStatus::Pending);
+    app.world_mut().get_mut::<EditCommitProgress>(transaction).unwrap().phase = EditCommitPhase::Applying;
+    app.update();
+    assert_eq!(app.world().get::<EditCommitProgress>(transaction).unwrap().phase, EditCommitPhase::Applying);
+    app.world_mut().write_message(TerrainEditAcknowledged {
+        transaction, application: EditApplication::InitialCommit, accepted: true,
+    });
+    app.update();
+    assert_eq!(app.world().get::<EditCommitProgress>(transaction).unwrap().phase, EditCommitPhase::Complete);
+}

@@ -213,7 +213,13 @@ fn accept_construction_domain_application_acknowledgement(
     else {
         return;
     };
-    if application != progress.application {
+    if application != progress.application
+        || progress.phase != if application == EditApplication::FailureRollback {
+            EditCommitPhase::RollingBack
+        } else {
+            EditCommitPhase::Applying
+        }
+    {
         return;
     }
     let domain_status =
