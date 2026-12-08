@@ -177,7 +177,9 @@ impl MonthlyFinanceHistory {
     }
 
     pub fn enter_calendar_month(&mut self, calendar_month: u32, cash: Money) {
-        if self.initialized && self.current_calendar_month == calendar_month {
+        // A delayed update must not move the finance calendar backwards
+        // and create duplicate month ordinals on the next forward tick.
+        if self.initialized && calendar_month <= self.current_calendar_month {
             return;
         }
         let (active_users, carried_cash) = self
@@ -286,7 +288,9 @@ impl MonthlyFinanceHistory {
         let row = self
             .current_month_finance_mut()
             .expect("the economy system enters the current month before recording");
-        row.active_users = row.active_users.saturating_sub(1);
+        // Signed saturating subtraction alone still permits -1 at zero,
+        // which makes the resulting history impossible to restore.
+        row.active_users = row.active_users.saturating_sub(1).max(0);
     }
 
     fn current_month_finance_mut(&mut self) -> Option<&mut MonthlyFinance> {
@@ -310,6 +314,30 @@ impl MonthlyFinanceHistory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn classic_finance_history_rejects_backward_months_and_negative_visitors() {
+        let mut history = MonthlyFinanceHistory::default();
+        history.enter_calendar_month(12, Money(100));
+        history.record_guest_departure();
+        assert_eq!(history.current_month_finance().unwrap().active_users, 0);
+        history.record_guest_arrival();
+        history.record_guest_departure();
+        history.record_guest_departure();
+        history.enter_calendar_month(13, Money(100));
+        let before = history;
+        history.enter_calendar_month(12, Money(999));
+        assert_eq!(history, before);
+        history.enter_calendar_month(14, Money(100));
+        let months = history.retained_month_finance_records().copied().collect::<Vec<_>>();
+        assert_eq!(months.iter().map(|month| month.month_ordinal).collect::<Vec<_>>(), vec![0, 1, 2]);
+        assert!(months.iter().all(|month| month.active_users == 0));
+        let mut restored = MonthlyFinanceHistory::default();
+        assert!(restored.restore_saved_monthly_finance_history(
+            &months, 14, Money::ZERO, Money::ZERO, Money::ZERO, 1, true,
+        ));
+        assert_eq!(restored, history);
+    }
 
     #[test]
     fn carried_visitors_survive_month_rollover_and_restoration() {
