@@ -238,6 +238,14 @@ impl AssetArchives {
         self.files
             .resolve_audio_reference(from, reference)
             .or_else(|| self.resolve_loose_reference(from, reference))
+            .or_else(|| {
+                if !self.classic_edition {
+                    return None;
+                }
+                let alias = crate::original_game_asset_typo_fixups::classic_missing_audio_variant(reference)?;
+                self.files.resolve_audio_reference(from, alias)
+                    .or_else(|| self.resolve_loose_reference(from, alias))
+            })
     }
 
     pub fn resolve_model_reference(&self, from: &Path, reference: &str) -> Option<PathBuf> {
@@ -871,6 +879,28 @@ pub(crate) mod tests {
         Err(std::io::Error::other(format!(
             "compatible image source did not load {expected:?}"
         )))
+    }
+
+    #[test]
+    fn classic_missing_audio_variants_preserve_exact_winners() -> std::io::Result<()> {
+        let directory = TestDirectory::new()?;
+        let authored = "entities/units/animals/giraffe/sound/giraffe_young_bleatb.wav";
+        let actual = "entities/units/animals/giraffe/sound/giraffe_young_bleata.wav";
+        let zebra_authored = "entities/units/animals/zebracommon/sound/zebracommon_young_contentmentsighb.wav";
+        let zebra_actual = "entities/units/animals/zebracommon/sound/zebracommon_young_contentmentsigha.wav";
+        let owner = Path::new("entities/sound/giraffe.xml");
+        let base = directory.archive("entities.z2f", &[(actual, b"a"), (zebra_actual, b"a")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base.clone()])?;
+        assert_eq!(archives.resolve_audio_reference(owner, authored), Some(PathBuf::from(actual)));
+        assert_eq!(archives.resolve_audio_reference(owner, zebra_authored), Some(PathBuf::from(zebra_actual)));
+        assert!(archives.resolve_audio_reference(owner, "entities/units/animals/giraffe/sound/giraffe_young_bleatc.wav").is_none());
+        let patch = directory.archive("patch.z2f", &[(authored, b"b")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base, patch])?;
+        assert_eq!(archives.resolve_audio_reference(owner, authored), Some(PathBuf::from(authored)));
+        let uc = directory.archive("x300_000.z2f", &[(actual, b"a")])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![uc])?;
+        assert!(archives.resolve_audio_reference(owner, authored).is_none());
+        Ok(())
     }
 
     #[test]

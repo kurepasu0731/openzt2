@@ -90,3 +90,16 @@ pub fn corrected_classic_model_path(path: &str) -> Option<&'static str> {
          "entities/objects/fences/lowbamboogate_st/lowbamboo_st_post.nif"),
     ].into_iter().find_map(|(authored, available)| path.eq_ignore_ascii_case(authored).then_some(available))
 }
+
+/// The original release references B variants of these two animal vocalizations
+/// but only supplies A. Reuse the same animal, age and vocalization, never a
+/// different sound category. The caller tries the exact asset first.
+pub fn classic_missing_audio_variant(path: &str) -> Option<&'static str> {
+    let path = path.replace('\\', "/");
+    [
+        ("entities/units/animals/giraffe/sound/giraffe_young_bleatb.wav",
+         "entities/units/animals/giraffe/sound/giraffe_young_bleata.wav"),
+        ("entities/units/animals/zebracommon/sound/zebracommon_young_contentmentsighb.wav",
+         "entities/units/animals/zebracommon/sound/zebracommon_young_contentmentsigha.wav"),
+    ].into_iter().find_map(|(authored, available)| path.eq_ignore_ascii_case(authored).then_some(available))
+}
