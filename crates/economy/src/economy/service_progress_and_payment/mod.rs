@@ -2,6 +2,7 @@ use bevy::{platform::collections::HashSet, prelude::*};
 use openzt2_game_data::world_definitions::facilities_and_maintenance::FacilityPaymentTrigger;
 
 use openzt2_world_state::world_spawn::world_membership_types::WorldMember;
+use openzt2_world_state::world_spawn::world_entity_crating::WorldEntityIsCrated;
 
 use super::{
     account_transaction_types::{
@@ -24,7 +25,7 @@ pub(super) fn advance_reserved_services_and_request_completed_service_payments(
         &ServiceReservation,
         Option<&ServicePaymentInFlight>,
     )>,
-    mut facilities: Query<(&Price, &mut ServiceFacility, Option<&mut Inventory>)>,
+    mut facilities: Query<(&Price, &mut ServiceFacility, Option<&mut Inventory>, &WorldMember, Has<WorldEntityIsCrated>)>,
     mut commands: Commands,
     mut transaction_requests: MessageWriter<TransactionRequest>,
     mut completed_services: MessageWriter<ServiceCompleted>,
@@ -42,17 +43,22 @@ pub(super) fn advance_reserved_services_and_request_completed_service_payments(
             continue;
         }
 
-        let Ok((price, mut facility, inventory)) = facilities.get_mut(reservation.facility) else {
+        let Ok((price, mut facility, inventory, facility_world, crated)) = facilities.get_mut(reservation.facility) else {
             continue;
         };
-        if facility.payment_trigger != FacilityPaymentTrigger::TimedTicks {
+        if progress.facility != reservation.facility
+            || facility.definition != reservation.service
+            || facility_world.root != world_member.root
+            || crated
+            || price.0.0 < 0
+            || facility.payment_trigger != FacilityPaymentTrigger::TimedTicks {
             // A reservation for a behavior-owned facility must never exist;
             // if one is manufactured anyway it must not be charged from a
             // timer. Cancel it without payment and keep the report explicit.
             warn!(
                 customer = ?customer,
                 facility = ?reservation.facility,
-                "timed payment requested for a behavior-paid facility"
+                "invalid timed reservation at service completion; cancelling without payment"
             );
             facility.release();
             if let Some(mut inventory) = inventory {
@@ -224,6 +230,7 @@ mod behavior_owned_service_settlement_gate_tests {
             ))
             .id();
         application.world_mut().entity_mut(cart).insert((
+            WorldMember { root: cart },
             Price(Money(1_200)),
             ServiceFacility {
                 definition: cart_facility_id(),
@@ -281,6 +288,28 @@ mod behavior_owned_service_settlement_gate_tests {
                 .is_empty(),
             "canceling a behavior-owned reservation is not a completed service"
         );
+    }
+
+    #[test]
+    fn free_service_does_not_complete_after_target_world_or_definition_changes() {
+        for changed_world in [true, false] {
+            let (mut app, cart, guest) =
+                create_application_with_reserved_guest(FacilityPaymentTrigger::TimedTicks);
+            app.world_mut().entity_mut(cart).insert(Price(Money::ZERO));
+            if changed_world {
+                let root = app.world_mut().spawn_empty().id();
+                app.world_mut().entity_mut(cart).insert(WorldMember { root });
+            } else {
+                app.world_mut().get_mut::<ServiceFacility>(cart).unwrap().definition =
+                    AssetId::from_key("test:replacement");
+            }
+            app.update();
+            assert!(app.world().get::<ServiceReservation>(guest).is_none());
+            assert!(app.world().resource::<Messages<ServiceCompleted>>().is_empty());
+            assert!(app.world().resource::<Messages<TransactionRequest>>().is_empty());
+            assert_eq!(app.world().get::<ServiceFacility>(cart).unwrap().occupied, 0);
+            assert_eq!(app.world().get::<Inventory>(cart).unwrap().reserved, 0);
+        }
     }
 
     #[test]
