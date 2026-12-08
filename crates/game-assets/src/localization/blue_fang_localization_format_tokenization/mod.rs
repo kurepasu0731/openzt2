@@ -22,6 +22,26 @@ pub(super) fn tokenize_blue_fang_localized_text_format(
             literal.push('%');
             continue;
         }
+        // Original Japanese catalogues use %1s / %2s as one-based
+        // argument positions, not printf field widths. Preserve reordered
+        // and repeated references (e.g. the second subject before the first).
+        if matches!(specifier, '1'..='9') {
+            let mut lookahead = characters.clone();
+            let mut digits = String::from(specifier);
+            while lookahead.peek().is_some_and(|next| next.is_ascii_digit()) {
+                digits.push(lookahead.next().expect("peeked digit"));
+            }
+            if lookahead.next() == Some('s') {
+                let position = digits.parse::<u16>().map_err(|_| {
+                    io::Error::new(io::ErrorKind::InvalidData, "invalid localized argument position")
+                })?;
+                characters = lookahead;
+                push_literal_if_present(&mut tokens, &mut literal);
+                tokens.push(format_argument_token(position - 1, LocalizationFormatArgumentKind::Text)?);
+                argument_index = argument_index.max(position);
+                continue;
+            }
+        }
         if specifier.is_ascii_alphabetic() {
             let mut lookahead = characters.clone();
             while lookahead
@@ -107,6 +127,17 @@ mod classic_localized_format_tests {
         assert!(matches!(tokens.as_slice(), [LocalizationFormatToken::Literal(text)] if text == "満足度100%です"));
         let tokens = tokenize_blue_fang_localized_text_format("値%12").unwrap();
         assert!(matches!(tokens.as_slice(), [LocalizationFormatToken::Literal(text)] if text == "値%12"));
+    }
+
+    #[test]
+    fn japanese_numbered_arguments_preserve_authored_order_and_repetition() {
+        let tokens = tokenize_blue_fang_localized_text_format("%2sを使って%1sを作る（%2s）").unwrap();
+        let arguments = tokens.iter().filter_map(|token| match token {
+            LocalizationFormatToken::Argument { format_argument_index, format_argument_kind: LocalizationFormatArgumentKind::Text } => Some(*format_argument_index),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(arguments, [1, 0, 1]);
+        assert!(tokenize_blue_fang_localized_text_format("%257s").is_err());
     }
 
     #[test]
