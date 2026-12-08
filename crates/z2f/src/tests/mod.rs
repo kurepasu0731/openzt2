@@ -284,3 +284,50 @@ fn classic_reference_resolution_prefers_concrete_paths_over_global_aliases() -> 
     assert!(archives.resolve_source_reference(owner, "missing/shared.xml").is_none());
     Ok(())
 }
+
+#[test]
+fn classic_script_resolution_prefers_local_bytecode() -> std::io::Result<()> {
+    let directory = TestDirectory::new()?;
+    let base = directory.archive("scripts.z2f", &[
+        ("scenario/first/events.bin", b"bytecode"),
+        ("scenario/second/events.lua", b"unrelated"),
+        ("scenario/first/paired.lua", b"source"),
+        ("scenario/first/paired.bin", b"bytecode"),
+        ("shared/common.lua", b"shared"),
+    ])?;
+    let archives = ArchiveSet::open([base])?;
+    let owner = Path::new("scenario/first/scenario.xml");
+    for reference in ["events.lua", "scenario/first/events.lua", "scenario\\first\\events.lua"] {
+        assert_eq!(archives.resolve_script_reference(owner, reference), Some(PathBuf::from("scenario/first/events.bin")));
+    }
+    assert_eq!(archives.resolve_script_reference(owner, "paired.lua"), Some(PathBuf::from("scenario/first/paired.lua")));
+    assert_eq!(archives.resolve_script_reference(owner, "paired.bin"), Some(PathBuf::from("scenario/first/paired.bin")));
+    assert_eq!(archives.resolve_script_reference(owner, "common.lua"), Some(PathBuf::from("shared/common.lua")));
+    Ok(())
+}
+
+#[test]
+fn classic_renderer_preference_preserves_explicit_gltf_models() -> std::io::Result<()> {
+    let directory = TestDirectory::new()?;
+    let base = directory.archive("entities.z2f", &[
+        ("models/object.nif", b"nif"),
+        ("models/object.bfb", b"bfb"),
+        ("models/object.glb", b"glb"),
+        ("models/object.gltf", b"gltf"),
+    ])?;
+    let archives = ArchiveSet::open([base])?;
+    for (reference, expected) in [
+        ("models/object.glb", "models/object.glb"),
+        ("models/object.gltf", "models/object.gltf"),
+        ("models/object.nif", "models/object.bfb"),
+        ("models/object", "models/object.bfb"),
+    ] {
+        assert_eq!(
+            archives.resolve_model_reference_with_blue_fang_bfb_preference(
+                Path::new("entities/object.xml"), reference, true,
+            ),
+            Some(PathBuf::from(expected)),
+        );
+    }
+    Ok(())
+}
