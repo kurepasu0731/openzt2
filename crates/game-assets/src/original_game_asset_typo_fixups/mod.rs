@@ -78,9 +78,8 @@ mod classic_audio_tests {
     }
 }
 
-/// Original gate definitions name the gate-specific post, but the classic
-/// archives store the corresponding matching bamboo fence post in that folder.
-/// Restrict these aliases to observed names, not a generic fuzzy model lookup.
+/// Classic source definitions contain observed model filename mismatches.
+/// Restrict these aliases to verified paths, not a generic fuzzy model lookup.
 pub fn corrected_classic_model_path(path: &str) -> Option<&'static str> {
     let path = path.replace('\\', "/");
     [
@@ -88,6 +87,9 @@ pub fn corrected_classic_model_path(path: &str) -> Option<&'static str> {
          "entities/objects/fences/bamboogate_st/bamboo_st_post.nif"),
         ("entities/objects/fences/lowbamboogate_st/lowbamboogate_st_post.nif",
          "entities/objects/fences/lowbamboogate_st/lowbamboo_st_post.nif"),
+        // The classic biome definition includes an A suffix absent from the archive.
+        ("biomes/z_detail/tropicalrainforest/detailsmallrocka_rainforest.nif",
+         "biomes/z_detail/tropicalrainforest/detailsmallrock_rainforest.nif"),
     ].into_iter().find_map(|(authored, available)| path.eq_ignore_ascii_case(authored).then_some(available))
 }
 
@@ -109,4 +111,18 @@ pub fn corrected_classic_texture_path(path: &str) -> Option<&'static str> {
     path.replace('\\', "/")
         .eq_ignore_ascii_case("entities/objects/eggs/nilecrocodile_egg/nilecrocodile_egg.dds")
         .then_some("entities/objects/eggs/crocodilenile_egg/crocodilenile_egg.dds")
+}
+
+#[cfg(test)]
+mod classic_model_alias_tests {
+    use super::*;
+
+    #[test]
+    fn rainforest_detail_rock_uses_the_installed_filename() {
+        assert_eq!(
+            corrected_classic_model_path("Biomes\\z_detail\\tropicalrainforest\\DetailSmallRockA_Rainforest.nif"),
+            Some("biomes/z_detail/tropicalrainforest/detailsmallrock_rainforest.nif"),
+        );
+        assert_eq!(corrected_classic_model_path("biomes/z_detail/tropicalrainforest/detailsmallrockb_rainforest.nif"), None);
+    }
 }
