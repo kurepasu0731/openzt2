@@ -94,6 +94,8 @@ FILTERS = {
         "guest_arrival_eligibility_tests",
         "classic_guest_spawn_probability_tests",
         "guest_destination_world_tests",
+        "guest_navigation_result_ownership_tests",
+        "classic_guest_task_target_tests",
         "guest_target_eligibility::tests",
         "classic_fame_tests",
         "delay_tests",
