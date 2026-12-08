@@ -109,10 +109,14 @@ pub(super) fn read_original_saved_economy(
     let lifetime_users = required(general, "lifetimeUsers")?
         .parse::<i64>()
         .map_err(|_| invalid("saved lifetime guest count is not i64"))?;
+    let admission_price = money(status, "adultAdmission")?;
+    if admission_price.0 < 0 {
+        return Err(invalid("saved admission price is negative"));
+    }
     let economy = EconomySnapshotRecords {
         zoo_cash: money(current, "cash")?,
         unlimited_cash: Some(unlimited_cash),
-        admission_price: money(status, "adultAdmission")?,
+        admission_price,
         admissions_open: saved_boolean(required(status, "zoo_is_open")?)?,
         current_calendar_month: u32::from(calendar.year) * 12
             + u32::from(calendar.month.saturating_sub(1)),
@@ -267,6 +271,14 @@ mod tests {
             },
             true,
         )?;
+        let invalid_status = parse_blue_fang_source_document(
+            AssetPath::new("saved/world.zt2"),
+            br#"<ZTStatus adultAdmission="-20" zoo_is_open="false"/>"#,
+        ).map_err(io::Error::other)?;
+        assert!(read_original_saved_economy(
+            &document.root, &invalid_status.root, 1,
+            ZooCalendar { year: 1, month: 2, day: 1 }, true,
+        ).is_err());
         assert_eq!(economy.zoo_cash, Money(95_000));
         assert_eq!(economy.admission_price, Money(2_000));
         assert!(!economy.admissions_open);
