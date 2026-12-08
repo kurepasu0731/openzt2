@@ -75,6 +75,14 @@ fn install_action_app() -> (App, Entity, Entity) {
 }
 
 fn add_food_level_action(app: &mut App, delta_q16: i32) -> Handle<BehaviorDocumentAsset> {
+    add_food_level_action_with_requirements(app, delta_q16, Vec::new())
+}
+
+fn add_food_level_action_with_requirements(
+    app: &mut App,
+    delta_q16: i32,
+    requirements: Vec<openzt2_game_data::behavior::eligibility::BehaviorCandidateEligibilityRequirements>,
+) -> Handle<BehaviorDocumentAsset> {
     let action = BehaviorAction::FactModifications(vec![BehaviorFactModification {
         affected_entity_role: BehaviorEntityRole::Target,
         modified_fact: BehaviorFact::FoodLevel,
@@ -91,7 +99,7 @@ fn add_food_level_action(app: &mut App, delta_q16: i32) -> Handle<BehaviorDocume
         subjects: Vec::new(),
         targets: Vec::new(),
         objects: Vec::new(),
-        candidate_eligibility_requirements: Vec::new(),
+        candidate_eligibility_requirements: requirements,
         scores: Vec::new(),
         execution: BehaviorTaskActionPhase::Supported(Vec::new()),
         completion: BehaviorTaskActionPhase::Supported(vec![action]),
@@ -231,4 +239,40 @@ fn non_food_level_operation_still_requires_animal_owner() {
         app.world().get::<FoodContainer>(target).unwrap().amount_q16,
         0
     );
+}
+
+#[test]
+fn classic_animal_consumption_rechecks_target_world_membership() {
+    use openzt2_game_data::behavior::eligibility::{
+        BehaviorCandidateEligibilityRequirements, BehaviorCandidateRole,
+        BehaviorEligibilityFactJunction,
+    };
+    use openzt2_world_state::world_spawn::world_membership_types::WorldMember;
+    use openzt2_zoo_state::animal_lifecycle::types::Animal;
+    use openzt2_zoo_state::behavior_task_execution_types::PendingBehaviorTaskFailure;
+
+    for same_world in [true, false] {
+        let (mut app, actor, target) = install_action_app();
+        app.world_mut().entity_mut(actor).remove::<Staff>().insert(Animal);
+        let root = if same_world { target } else { app.world_mut().spawn_empty().id() };
+        app.world_mut().entity_mut(target).insert(WorldMember { root });
+        app.world_mut().get_mut::<FoodContainer>(target).unwrap().amount_q16 = 50 << 16;
+        let requirements = [
+            (BehaviorCandidateRole::Subject, "b_carnivore"),
+            (BehaviorCandidateRole::Target, "fooddish_meat"),
+        ].into_iter().map(|(candidate_role, name)| BehaviorCandidateEligibilityRequirements {
+            candidate_role,
+            eligibility_fact_junction: BehaviorEligibilityFactJunction::All,
+            candidate_type_identifiers: vec![AssetId::from_key(name)],
+            candidate_type_junction: BehaviorEligibilityFactJunction::All,
+            eligibility_facts: Vec::new(),
+        }).collect();
+        let document = add_food_level_action_with_requirements(&mut app, -(10 << 16), requirements);
+        attach_task(&mut app, actor, target, document);
+        app.add_systems(Update, apply_supported_current_behavior_fact_modifications);
+        app.update();
+        assert_eq!(app.world().get::<FoodContainer>(target).unwrap().amount_q16,
+            if same_world { 40 << 16 } else { 50 << 16 });
+        assert_eq!(app.world().get::<PendingBehaviorTaskFailure>(actor).is_some(), !same_world);
+    }
 }

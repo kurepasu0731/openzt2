@@ -16,7 +16,7 @@ use openzt2_game_assets::{
     },
 };
 use openzt2_world_state::world_spawn::world_entity_crating::WorldEntityIsCrated;
-use openzt2_world_state::world_spawn::world_membership_types::DefinitionId;
+use openzt2_world_state::world_spawn::world_membership_types::{DefinitionId, WorldMember};
 use openzt2_zoo_state::animal_behavior::behavior_candidate_selection::candidate_requirements_are_satisfied;
 use openzt2_zoo_state::behavior_task_execution_types::BehaviorTaskExecutionPhase;
 use openzt2_zoo_state::behavior_task_execution_types::BehaviorTaskExecutionState;
@@ -28,7 +28,7 @@ pub(crate) struct AnimalConsumableCompatibility<'w, 's> {
     world_assets: Option<Res<'w, Assets<WorldDefinitionAsset>>>,
     world_definitions: Option<Res<'w, WorldDefinitions>>,
     animals: Query<'w, 's, AnimalCandidateFacts>,
-    sources: Query<'w, 's, &'static DefinitionId, Without<WorldEntityIsCrated>>,
+    sources: Query<'w, 's, (&'static DefinitionId, &'static WorldMember), Without<WorldEntityIsCrated>>,
 }
 
 impl AnimalConsumableCompatibility<'_, '_> {
@@ -56,7 +56,9 @@ impl AnimalConsumableCompatibility<'_, '_> {
             return false;
         };
         if definition.id != facts.species.species
-            || !self.sources.get(target).is_ok_and(|id| id.0 == source)
+            || !self.sources.get(target).is_ok_and(|(id, world)| {
+                id.0 == source && world.root == facts.world.root
+            })
         {
             return false;
         }
