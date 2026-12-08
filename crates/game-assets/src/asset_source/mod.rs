@@ -134,6 +134,17 @@ impl AssetArchives {
         #[cfg(feature = "tracing")]
         let _read = bevy::log::info_span!("read_asset_source", path = %path.display()).entered();
         let revision = self.files.overlay_revision();
+        // A globally unique basename is only a fallback, not an exact
+        // archive entry. Honor a concrete installation-root file even when
+        // the same basename is present in an unrelated archive directory.
+        if self.files.resolved_winning_entry(&path).is_some_and(|entry| {
+            entry.normalized_asset_path != path
+        }) {
+            match self.resolve_loose_path(&path).and_then(std::fs::read) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                result => return result,
+            }
+        }
         let cached = self
             .shared_source_byte_cache
             .read()
@@ -766,6 +777,29 @@ pub(crate) mod tests {
         }
         archives.set_archive_enabled(1, true)?;
         assert_eq!(archives.read_source(path)?, b"patched");
+        Ok(())
+    }
+
+    #[test]
+    fn classic_exact_loose_source_shadows_archive_basename_alias() -> std::io::Result<()> {
+        let directory = TestDirectory::new()?;
+        let base = directory.archive("entities.z2f", &[
+            ("unrelated/ztapp.xml", b"archive alias"),
+            ("config/exact.xml", b"exact archive"),
+        ])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![base])?;
+        let path = Path::new("ztapp.xml");
+        for _ in 0..3 {
+            assert_eq!(archives.read_source(path)?, b"archive alias");
+        }
+        std::fs::write(directory.0.join(path), b"loose")?;
+        assert_eq!(archives.read_source(path)?, b"loose");
+        assert_eq!(archives.read_source(Path::new("unrelated/ztapp.xml"))?, b"archive alias");
+        std::fs::remove_file(directory.0.join(path))?;
+        assert_eq!(archives.read_source(path)?, b"archive alias");
+        std::fs::create_dir(directory.0.join("config"))?;
+        std::fs::write(directory.0.join("config/exact.xml"), b"loose conflict")?;
+        assert_eq!(archives.read_source(Path::new("config/exact.xml"))?, b"exact archive");
         Ok(())
     }
 
