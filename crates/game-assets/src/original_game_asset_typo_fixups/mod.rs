@@ -125,6 +125,9 @@ pub fn corrected_classic_texture_path(path: &str) -> Option<&'static str> {
          "ui/shared/crateicon.dds"),
         ("entities/objects/scenery/crate_large_df/crate_large_df_icon.tga",
          "ui/shared/crateicon.dds"),
+        // The original info panel includes a dedicated recyclables icon.
+        ("entities/objects/items/recyclableground/recyclableground_icon.tga",
+         "ui/infopan/icon_recyclables.dds"),
     ].into_iter().find_map(|(authored, available)| path.eq_ignore_ascii_case(authored).then_some(available))
 }
 
@@ -148,5 +151,19 @@ mod classic_model_alias_tests {
             Some("world/particlesystems/emoticons/emote_exclaimation.nif"),
         );
         assert_eq!(corrected_classic_model_path("world/particlesystems/emoticons/emote_question.nif"), None);
+    }
+}
+
+#[cfg(test)]
+mod classic_texture_alias_tests {
+    use super::*;
+
+    #[test]
+    fn recyclable_ground_uses_the_original_recyclables_icon() {
+        assert_eq!(
+            corrected_classic_texture_path("entities\\objects\\items\\RecyclableGround\\RecyclableGround_icon.tga"),
+            Some("ui/infopan/icon_recyclables.dds"),
+        );
+        assert_eq!(corrected_classic_texture_path("entities/objects/items/trashground/trashground_icon.tga"), None);
     }
 }
