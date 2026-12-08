@@ -50,6 +50,7 @@ FILTERS = {
     ),
     "z2f": (
         "classic_truncated_xml_tests",
+        "classic_observed_xml_syntax_tests",
         "classic_utf16_xml_tests",
     ),
     "openzt2_ui": (

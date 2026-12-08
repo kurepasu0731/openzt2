@@ -262,9 +262,9 @@ fn inject_prefix_declarations(mut text: String, prefixes: &BTreeSet<String>) -> 
     let Some((start, name_end)) = first_start_tag_name_range(&text) else {
         return text;
     };
-    let root_end = text[start..]
-        .find('>')
-        .map_or(name_end, |offset| start + offset);
+    // An attribute can itself contain '>'. Find the actual closing delimiter
+    // so an existing namespace declared later in the start tag is preserved.
+    let root_end = find_tag_end(&text, start).map_or(name_end, |end| end - 1);
     let root = &text[start..root_end];
     let declarations = prefixes.iter().fold(String::new(), |mut output, prefix| {
         if !root.contains(&format!("xmlns:{prefix}=")) {
@@ -427,5 +427,50 @@ mod classic_truncated_xml_tests {
             let repaired = repair_observed_blue_fang_xml_like_document_syntax(Path::new("lang/1041/ui.xml"), source);
             assert!(roxmltree::Document::parse(&repaired).is_err());
         }
+    }
+}
+
+#[cfg(test)]
+mod classic_observed_xml_syntax_tests {
+    use super::*;
+
+    #[test]
+    fn repairs_legacy_unquoted_and_adjacent_attributes() {
+        let source = r#"<entity regionFitType=1><rock name="sample"size="2"/></entity>"#;
+        let repaired = repair_observed_blue_fang_xml_like_document_syntax(Path::new("entity.xml"), source);
+        let document = roxmltree::Document::parse(&repaired).unwrap();
+        assert_eq!(document.root_element().attribute("regionFitType"), Some("1"));
+        let rock = document.root_element().first_element_child().unwrap();
+        assert_eq!(rock.attribute("name"), Some("sample"));
+        assert_eq!(rock.attribute("size"), Some("2"));
+    }
+
+    #[test]
+    fn repairs_raw_less_than_in_keyboard_binding() {
+        let repaired = repair_observed_blue_fang_xml_like_document_syntax(
+            Path::new("hotkeys.xml"), r#"<hotkeys><binding key="<"/></hotkeys>"#,
+        );
+        let document = roxmltree::Document::parse(&repaired).unwrap();
+        assert_eq!(document.root_element().first_element_child().unwrap().attribute("key"), Some("<"));
+    }
+
+    #[test]
+    fn supplies_missing_legacy_namespace() {
+        let repaired = repair_observed_blue_fang_xml_like_document_syntax(
+            Path::new("feedback.xml"), "<root><bf:feedback/></root>",
+        );
+        let document = roxmltree::Document::parse(&repaired).unwrap();
+        assert_eq!(document.root_element().first_element_child().unwrap().tag_name().namespace(),
+            Some("urn:openzt2:bfxml-prefix:bf"));
+    }
+
+    #[test]
+    fn preserves_declared_namespace_after_quoted_greater_than() {
+        let repaired = repair_observed_blue_fang_xml_like_document_syntax(
+            Path::new("sample.xml"), r#"<root caption=">" xmlns:bf="urn:example"><bf:child/></root>"#,
+        );
+        let document = roxmltree::Document::parse(&repaired).unwrap();
+        assert_eq!(document.root_element().attribute("caption"), Some(">"));
+        assert_eq!(document.root_element().first_element_child().unwrap().tag_name().namespace(), Some("urn:example"));
     }
 }
