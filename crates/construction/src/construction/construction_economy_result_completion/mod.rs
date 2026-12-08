@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy::{platform::collections::HashSet, prelude::*};
 
 use openzt2_zoo_state::economy::account_transaction_types::TransactionCompleted;
 use openzt2_zoo_state::economy::account_transaction_types::TransactionRejected;
@@ -19,6 +19,19 @@ use openzt2_zoo_state::construction::construction_transaction_types::EditCommitP
 use openzt2_zoo_state::construction::construction_transaction_types::EditCommitProgress;
 use openzt2_zoo_state::construction::construction_transaction_types::RollbackContext;
 
+fn payment_matches_current_application(
+    purpose: ConstructionPaymentPurpose,
+    progress: &EditCommitProgress,
+) -> bool {
+    let (phase, application) = match purpose {
+        ConstructionPaymentPurpose::InitialTransfer => (EditCommitPhase::AwaitingEconomy, EditApplication::InitialCommit),
+        ConstructionPaymentPurpose::RedoTransfer => (EditCommitPhase::AwaitingEconomy, EditApplication::Redo),
+        ConstructionPaymentPurpose::UndoCompensation => (EditCommitPhase::AwaitingCompensation, EditApplication::Undo),
+        ConstructionPaymentPurpose::FailureCompensation => (EditCommitPhase::AwaitingCompensation, EditApplication::FailureRollback),
+    };
+    progress.phase == phase && progress.application == application
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn complete_construction_payment_results(
     mut commands: Commands,
@@ -31,7 +44,11 @@ pub(super) fn complete_construction_payment_results(
     mut applied_transactions: MessageWriter<ConstructionTransactionApplied>,
     mut failed_construction_commits: MessageWriter<ConstructionCommitFailed>,
 ) {
+    let mut handled = HashSet::new();
     for completed_account_transaction in completed_account_transactions.read() {
+        if !handled.insert(completed_account_transaction.operation) {
+            continue;
+        }
         let Ok(construction_payment) =
             construction_payments.get(completed_account_transaction.operation)
         else {
@@ -45,6 +62,10 @@ pub(super) fn complete_construction_payment_results(
                 .despawn();
             continue;
         };
+        if !payment_matches_current_application(construction_payment.purpose, &progress) {
+            commands.entity(completed_account_transaction.operation).despawn();
+            continue;
+        }
         match construction_payment.purpose {
             ConstructionPaymentPurpose::InitialTransfer
             | ConstructionPaymentPurpose::RedoTransfer => {
@@ -105,6 +126,9 @@ pub(super) fn complete_construction_payment_results(
     }
 
     for rejected_account_transaction in rejected_account_transactions.read() {
+        if !handled.insert(rejected_account_transaction.operation) {
+            continue;
+        }
         let Ok(construction_payment) =
             construction_payments.get(rejected_account_transaction.operation)
         else {
@@ -118,6 +142,10 @@ pub(super) fn complete_construction_payment_results(
                 .despawn();
             continue;
         };
+        if !payment_matches_current_application(construction_payment.purpose, &progress) {
+            commands.entity(rejected_account_transaction.operation).despawn();
+            continue;
+        }
         match construction_payment.purpose {
             ConstructionPaymentPurpose::InitialTransfer => {
                 progress.phase = EditCommitPhase::Failed;
@@ -173,5 +201,55 @@ pub(super) fn complete_construction_payment_results(
         commands
             .entity(rejected_account_transaction.operation)
             .despawn();
+    }
+}
+
+#[cfg(test)]
+mod classic_construction_payment_result_tests {
+    use super::*;
+    use openzt2_zoo_state::economy::account_transaction_types::{Account, TransactionKind, TransactionRejection};
+    use openzt2_zoo_state::economy::money_types::Money;
+    use openzt2_zoo_state::construction::construction_transaction_types::DomainAckStatus;
+
+    #[test]
+    fn stale_and_repeated_rejected_payments_do_not_fail_unrelated_application() {
+        let mut app = App::new();
+        app.add_message::<TransactionCompleted>()
+            .add_message::<TransactionRejected>()
+            .add_message::<EditApplicationAuthorized>()
+            .add_message::<ConstructionTransactionApplied>()
+            .add_message::<ConstructionCommitFailed>()
+            .add_systems(Update, complete_construction_payment_results);
+        let transaction = app.world_mut().spawn(EditCommitProgress {
+            phase: EditCommitPhase::AwaitingEconomy, application: EditApplication::Redo,
+            cost: Money(100), terrain: DomainAckStatus::Pending, topology: DomainAckStatus::NotExpected,
+            placement: DomainAckStatus::NotExpected, shows: DomainAckStatus::NotExpected,
+            aquatic: DomainAckStatus::NotExpected,
+        }).id();
+        let old = app.world_mut().spawn(ConstructionPaymentOperation {
+            construction_transaction: transaction, purpose: ConstructionPaymentPurpose::InitialTransfer,
+        }).id();
+        let current = app.world_mut().spawn(ConstructionPaymentOperation {
+            construction_transaction: transaction, purpose: ConstructionPaymentPurpose::RedoTransfer,
+        }).id();
+        let reject = |app: &mut App, operation| {
+            app.world_mut().write_message(TransactionRejected {
+                operation, debit: Account::Zoo, credit: Account::External,
+                amount: Money(100), kind: TransactionKind::Construction, subject: Some(transaction),
+                reason: TransactionRejection::InsufficientFunds,
+            });
+        };
+        reject(&mut app, old);
+        reject(&mut app, old);
+        app.update();
+        assert!(app.world().get_entity(old).is_err());
+        assert_eq!(app.world().get::<EditCommitProgress>(transaction).unwrap().phase, EditCommitPhase::AwaitingEconomy);
+        assert!(app.world().resource::<Messages<ConstructionCommitFailed>>().is_empty());
+        reject(&mut app, current);
+        reject(&mut app, current);
+        app.update();
+        assert_eq!(app.world().get::<EditCommitProgress>(transaction).unwrap().phase, EditCommitPhase::Complete);
+        assert_eq!(app.world().resource::<Messages<ConstructionCommitFailed>>().len(), 1);
+        assert_eq!(app.world().resource::<Messages<ConstructionTransactionApplied>>().len(), 1);
     }
 }
