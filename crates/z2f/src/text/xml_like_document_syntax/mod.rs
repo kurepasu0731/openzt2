@@ -174,9 +174,15 @@ fn escape_attribute(value: &str, output: &mut String) {
 
 fn normalize_ampersand(text: &str, start: usize, output: &mut String) -> usize {
     let body_start = start + 1;
-    let terminator = text[body_start..]
-        .find(';')
-        .map(|relative| body_start + relative);
+    // Stop at the first character that cannot be part of an entity.
+    // Searching all the way to the next semicolon for every raw '&'
+    // made long unescaped strings quadratic in the source length.
+    let body = &text[body_start..];
+    let candidate_length = body.bytes()
+        .take_while(|byte| byte.is_ascii_alphanumeric() || *byte == b'#')
+        .count();
+    let terminator = (body.as_bytes().get(candidate_length) == Some(&b';'))
+        .then_some(body_start + candidate_length);
     if let Some(end) = terminator {
         let body = &text[body_start..end];
         if is_xml_entity(body) {
@@ -453,6 +459,17 @@ mod classic_observed_xml_syntax_tests {
         let rock = document.root_element().first_element_child().unwrap();
         assert_eq!(rock.attribute("name"), Some("sample"));
         assert_eq!(rock.attribute("size"), Some("2"));
+    }
+
+    #[test]
+    fn raw_ampersands_and_valid_entities_preserve_localized_text() {
+        let raw = "&".repeat(8192);
+        let source = format!("<root caption=\"{raw} &amp; &#65; &#x3042; &unknown;\">Zoo & Park</root>");
+        let repaired = repair_observed_blue_fang_xml_like_document_syntax(Path::new("lang/1041/ui.xml"), &source);
+        let document = roxmltree::Document::parse(&repaired).unwrap();
+        let root = document.root_element();
+        assert_eq!(root.attribute("caption"), Some(format!("{raw} & A あ &unknown;").as_str()));
+        assert_eq!(root.text(), Some("Zoo & Park"));
     }
 
     #[test]
