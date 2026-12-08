@@ -605,8 +605,6 @@ adjustment_system!(
 
 pub(super) fn set_animal_need(
     mut messages: MessageReader<SetAnimalNeed>,
-    mut reproduction: MessageWriter<AdjustReproduction>,
-    reproduction_needs: Query<&ReproductionNeed>,
     assets: Res<Assets<SpeciesAsset>>,
     index: Res<SpeciesAssets>,
     mut animals: Query<
@@ -624,22 +622,13 @@ pub(super) fn set_animal_need(
             &mut HygieneNeed,
             &mut BathroomNeed,
             &mut NeedTriggerState,
+            Option<&mut ReproductionNeed>,
         ),
         (With<Animal>, Without<Dead>),
     >,
     mut changed: MessageWriter<NeedChanged>,
 ) {
     for message in messages.read() {
-        // Setting reproduction is the adjustment from its current value.
-        if message.need == NeedKind::Reproduction {
-            if let Ok(current) = reproduction_needs.get(message.animal) {
-                reproduction.write(AdjustReproduction {
-                    animal: message.animal,
-                    delta_q16: message.value_q16.clamp(0, MAX_NEED_Q16) - current.0,
-                });
-            }
-            continue;
-        }
         let Ok((
             species,
             mut hunger,
@@ -654,10 +643,32 @@ pub(super) fn set_animal_need(
             mut hygiene,
             mut bathroom,
             mut triggers,
+            reproduction,
         )) = animals.get_mut(message.animal)
         else {
             continue;
         };
+        // Apply absolute reproduction writes immediately, just like other
+        // needs. Queuing deltas against the old value made successive Set
+        // messages accumulate rather than letting the last value win.
+        if message.need == NeedKind::Reproduction {
+            let (Some(mut value), Some(need)) = (
+                reproduction, species_reproduction_need(&index, &assets, species),
+            ) else {
+                continue;
+            };
+            let old = value.0;
+            let next = message.value_q16.clamp(0, MAX_NEED_Q16);
+            value.0 = next;
+            triggers.observe(REPRODUCTION_TRIGGER_INDEX, next,
+                need.trigger_wellness_threshold, need.cessation_wellness_threshold);
+            if animal_need_crossed_authored_threshold(old, next,
+                need.trigger_wellness_threshold, need.cessation_wellness_threshold) {
+                changed.write(NeedChanged { animal: message.animal,
+                    need: NeedKind::Reproduction, value: convert_animal_need_q16_to_permille(next) });
+            }
+            continue;
+        }
         let Some(needs) = species_needs(&index, &assets, species) else {
             continue;
         };
