@@ -35,28 +35,25 @@ pub(super) fn read_original_saved_economy(
     let general = *categories
         .get("generalEconomyComponent")
         .ok_or_else(|| invalid("saved economy has no general economy component"))?;
-    let mut zoo_months = BTreeMap::new();
-    for row in zoo
-        .element_children()
-        .filter(|node| node.name.as_str() == "BFGEconomyData")
-    {
-        let month = read_u32(row, "key")?;
-        if zoo_months.insert(month, row).is_some() {
-            return Err(invalid(format!("duplicate saved zoo month {month}")));
-        }
+    // Index each component once. Detect duplicate month keys even when
+    // they are outside the retained Zoo history rather than silently
+    // discarding them during per-month lookups.
+    let mut category_months = BTreeMap::new();
+    for (&category, &component) in &categories {
+        category_months.insert(category, index_component_months(component)?);
     }
+    let zoo_months = &category_months["Zoo"];
+    let general_months = &category_months["generalEconomyComponent"];
     let category_amount = |category: &str, month: u32, field: &str| -> io::Result<Money> {
-        categories
+        category_months
             .get(category)
-            .map(|component| month_row(component, month))
-            .transpose()?
-            .flatten()
+            .and_then(|months| months.get(&month))
             .map(|row| money(row, field))
             .transpose()
             .map(|amount| amount.unwrap_or(Money::ZERO))
     };
     let mut months = Vec::with_capacity(zoo_months.len());
-    for (&month, row) in &zoo_months {
+    for (&month, row) in zoo_months {
         let closing_cash = money(row, "cash")?;
         let income = money(row, "income")?;
         let expenses = money(row, "expenses")?;
@@ -70,7 +67,7 @@ pub(super) fn read_original_saved_economy(
                     .ok_or_else(|| invalid("saved opening cash exceeds the money range"))?,
             ),
         };
-        let general_month = month_row(general, month)?;
+        let general_month = general_months.get(&month).copied();
         months.push(MonthlyFinance {
             month_ordinal: month,
             opening_cash,
@@ -156,20 +153,20 @@ fn saved_boolean(value: &str) -> io::Result<bool> {
     }
 }
 
-fn month_row(
+fn index_component_months(
     component: &OrderedSourceDocumentNode,
-    month: u32,
-) -> io::Result<Option<&OrderedSourceDocumentNode>> {
-    let mut row = None;
-    for candidate in component
+) -> io::Result<BTreeMap<u32, &OrderedSourceDocumentNode>> {
+    let mut rows = BTreeMap::new();
+    for row in component
         .element_children()
         .filter(|node| node.name.as_str() == "BFGEconomyData")
     {
-        if read_u32(candidate, "key")? == month && row.replace(candidate).is_some() {
+        let month = read_u32(row, "key")?;
+        if rows.insert(month, row).is_some() {
             return Err(invalid(format!("duplicate saved component month {month}")));
         }
     }
-    Ok(row)
+    Ok(rows)
 }
 
 pub(super) fn money(node: &OrderedSourceDocumentNode, field: &str) -> io::Result<Money> {
@@ -209,6 +206,24 @@ mod tests {
     use openzt2_game_assets::source_document::{
         blue_fang_source_document_parsing::parse_blue_fang_source_document, path::AssetPath,
     };
+
+    #[test]
+    fn classic_saved_economy_indexes_and_validates_all_component_months() -> io::Result<()> {
+        let parse = |xml: &str| parse_blue_fang_source_document(
+            AssetPath::new("saved/world.zt2"), xml.as_bytes(),
+        ).map_err(io::Error::other);
+        let document = parse(r#"<ZTEconomyComponent category="Zoo"><BFGEconomyData key="5"/><BFGEconomyData key="3"/></ZTEconomyComponent>"#)?;
+        let rows = index_component_months(&document.root)?;
+        assert_eq!(rows.keys().copied().collect::<Vec<_>>(), vec![3, 5]);
+        for xml in [
+            r#"<ZTEconomyComponent><BFGEconomyData key="9"/><BFGEconomyData key="9"/></ZTEconomyComponent>"#,
+            r#"<ZTEconomyComponent><BFGEconomyData key="bad"/></ZTEconomyComponent>"#,
+        ] {
+            let document = parse(xml)?;
+            assert!(index_component_months(&document.root).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn classic_saved_admissions_open_preserves_boolean_spellings() {
