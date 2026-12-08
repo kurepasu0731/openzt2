@@ -57,7 +57,7 @@ impl AnimalConsumableCompatibility<'_, '_> {
         };
         if definition.id != facts.species.species
             || !self.sources.get(target).is_ok_and(|(id, world)| {
-                id.0 == source && world.root == facts.world.root
+                id.0 == source && world.root == facts.world_root()
             })
         {
             return false;

@@ -136,6 +136,10 @@ impl AnimalCandidateFactsItem<'_, '_> {
         self.variant.0
     }
 
+    pub(crate) fn world_root(&self) -> Entity {
+        self.world.root
+    }
+
     pub(super) fn is_adult(&self) -> bool {
         self.life_stage.0 == LifeStage::Adult
     }

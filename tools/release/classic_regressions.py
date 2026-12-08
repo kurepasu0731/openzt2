@@ -50,11 +50,14 @@ FILTERS = {
         "explicitly_named_sex_neutral_young_model_resolves_to_concrete_sex",
         "adoption_transaction_tests",
         "adoption_inventory_integrity_tests",
+        "classic_animal_consumption_rechecks_target_world_membership",
     ),
     "openzt2_session": (
         "classic_single_offer_layout_keeps_the_existing_two_option_snapshot_format",
         "classic_saved_manager_tests",
         "classic_saved_admissions_open_preserves_boolean_spellings",
+        "classic_saved_economy_indexes_and_validates_all_component_months",
+        "economy_uses_current_zoo_cash_and_preserves_carried_visitors",
     ),
     "z2f": (
         "classic_truncated_xml_tests",
