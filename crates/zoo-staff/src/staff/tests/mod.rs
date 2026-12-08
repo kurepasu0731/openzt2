@@ -499,3 +499,23 @@ fn same_batch_jobs_spawn_in_first_seen_message_order() {
         vec![(1, animal_target, 25), (2, dish_target, 10),]
     );
 }
+
+#[test]
+fn classic_staff_assignments_clear_cross_world_relationships_only() {
+    let mut app = App::new();
+    let root = app.world_mut().spawn_empty().id();
+    let other_root = app.world_mut().spawn_empty().id();
+    let area = app.world_mut().spawn(WorldMember { root }).id();
+    let target = app.world_mut().spawn(WorldMember { root: other_root }).id();
+    let staff = app.world_mut().spawn((
+        Staff, StaffAssignment { area: Some(area), target: Some(target) },
+        WorldMember { root },
+    )).id();
+    app.add_systems(Update, clear_assignments_to_despawned_world_entities);
+    app.update();
+    assert_eq!(app.world().get::<StaffAssignment>(staff),
+        Some(&StaffAssignment { area: Some(area), target: None }));
+    app.world_mut().entity_mut(area).insert(WorldMember { root: other_root });
+    app.update();
+    assert_eq!(app.world().get::<StaffAssignment>(staff), Some(&StaffAssignment::default()));
+}
