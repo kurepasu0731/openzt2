@@ -34,13 +34,22 @@ impl ArchiveSet {
     #[must_use]
     pub fn resolve_script_reference(&self, from: &Path, reference: &str) -> Option<PathBuf> {
         const EXTENSIONS: [&str; 3] = ["lua", "bin", "luac"];
-        self.resolve_reference(from, reference, &EXTENSIONS)
-            .or_else(|| {
-                let path = Path::new(reference.trim());
-                path.extension()
-                    .and_then(|_| path.with_extension("").to_str().map(str::to_owned))
-                    .and_then(|stem| self.resolve_reference(from, &stem, &EXTENSIONS))
-            })
+        let path = normalize_asset_path_for_case_insensitive_archive_lookup(
+            Path::new(reference.trim()),
+        );
+        let stem = path.extension().map(|_| path.with_extension(""));
+        let resolve = |reference: &str, allow_basename_fallback| {
+            self.resolve_reference_with_optional_basename_fallback(
+                from, reference, &EXTENSIONS, allow_basename_fallback,
+            )
+        };
+        // Classic data may name a Lua source whose local compiled equivalent
+        // is a .bin file. Prefer that concrete path over another scenario's
+        // globally unique .lua basename.
+        resolve(reference, false)
+            .or_else(|| stem.as_ref().and_then(|path| path.to_str()).and_then(|stem| resolve(stem, false)))
+            .or_else(|| resolve(reference, true))
+            .or_else(|| stem.as_ref().and_then(|path| path.to_str()).and_then(|stem| resolve(stem, true)))
     }
 
     /// Resolves an authored audio-clip reference without inflating it.
