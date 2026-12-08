@@ -7,8 +7,12 @@ pub fn repair_observed_blue_fang_xml_like_document_syntax(path: &Path, text: &st
         .extension()
         .and_then(|extension| extension.to_str())
         .unwrap_or_default();
+    let original_saved_world = extension.eq_ignore_ascii_case("zt2")
+        && path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("world.zt2"))
+        && path.parent().and_then(Path::file_name)
+            .is_some_and(|name| name.eq_ignore_ascii_case("saved"));
     let prefixes = collect_prefixes(text);
-    let mut repaired = normalize_blue_fang_xml_like_markup(text);
+    let mut repaired = normalize_blue_fang_xml_like_markup(text, !original_saved_world);
     if (extension.eq_ignore_ascii_case("bfm") || extension.eq_ignore_ascii_case("psys"))
         && repaired.starts_with("<?xml")
     {
@@ -25,7 +29,9 @@ pub fn repair_observed_blue_fang_xml_like_document_syntax(path: &Path, text: &st
         repaired
     };
     let repaired = inject_prefix_declarations(repaired, &prefixes);
-    if roxmltree::Document::parse(&repaired).is_err() {
+    // Save import must detect duplicate contexts and truncated records,
+    // rather than silently merging or dropping them as legacy asset syntax.
+    if !original_saved_world && roxmltree::Document::parse(&repaired).is_err() {
         merge_repeated_top_level_document_roots(repaired)
     } else {
         repaired
@@ -42,7 +48,7 @@ const BFXML_PREFIX_NAMESPACE_BASE: &str = "urn:openzt2:bfxml-prefix:";
 /// undeclared element prefixes, raw ampersands/less-than signs in attributes,
 /// duplicate attributes, doubled assignment signs, repeated top-level roots,
 /// and non-markup bytes trailing the final tag.
-fn normalize_blue_fang_xml_like_markup(text: &str) -> String {
+fn normalize_blue_fang_xml_like_markup(text: &str, allow_trailing_junk: bool) -> String {
     let mut output = String::with_capacity(text.len());
     let mut cursor = 0;
     while cursor < text.len() {
@@ -66,7 +72,11 @@ fn normalize_blue_fang_xml_like_markup(text: &str) -> String {
             break;
         }
     }
-    trim_trailing_junk(output)
+    if allow_trailing_junk {
+        trim_trailing_junk(output)
+    } else {
+        output
+    }
 }
 
 fn normalize_tag(text: &str, start: usize, output: &mut String) -> usize {
@@ -436,6 +446,22 @@ fn skip_through(text: &str, start: usize, marker: &str) -> usize {
 #[cfg(test)]
 mod classic_truncated_xml_tests {
     use super::*;
+
+    #[test]
+    fn saved_world_repair_does_not_hide_duplicate_or_truncated_roots() {
+        for source in [
+            "<BFContext><ZTStatus/></BFContext><BFContext><Other/></BFContext>",
+            "<saveRoot><BFContext/></saveRoot><saveRoot><BFContext/></saveRoot>",
+            "<BFContext><ZTStatus/></BFContext><unfinished",
+        ] {
+            let repaired = repair_observed_blue_fang_xml_like_document_syntax(Path::new("saved/world.zt2"), source);
+            assert!(roxmltree::Document::parse(&repaired).is_err(), "{repaired}");
+        }
+        let source = "<Root><First/></Root><Root><Second/></Root>";
+        let repaired = repair_observed_blue_fang_xml_like_document_syntax(Path::new("entity.xml"), source);
+        let document = roxmltree::Document::parse(&repaired).unwrap();
+        assert_eq!(document.root_element().children().filter(|node| node.is_element()).count(), 2);
+    }
 
     #[test]
     fn truncated_tags_are_rejected_without_unwinding() {
