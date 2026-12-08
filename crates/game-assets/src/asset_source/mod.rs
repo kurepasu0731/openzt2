@@ -82,19 +82,28 @@ const MAXIMUM_SINGLE_SHARED_SOURCE_BYTE_CACHE_ENTRY_BYTES: usize = 1024 * 1024;
 
 #[derive(Default)]
 struct SharedSourceByteCache {
+    revision: Option<u64>,
     paths_read_once: BTreeSet<PathBuf>,
     bytes_by_path: BTreeMap<PathBuf, Arc<[u8]>>,
     retained_bytes: usize,
 }
 
 impl SharedSourceByteCache {
-    fn get(&self, path: &Path) -> Option<Vec<u8>> {
+    fn get(&self, revision: u64, path: &Path) -> Option<Vec<u8>> {
+        if self.revision != Some(revision) {
+            return None;
+        }
         self.bytes_by_path
             .get(path)
             .map(|bytes| bytes.as_ref().to_vec())
     }
 
-    fn retain_after_read(&mut self, path: &Path, bytes: &[u8]) {
+    fn retain_after_read(&mut self, revision: u64, path: &Path, bytes: &[u8]) {
+        if self.revision != Some(revision) {
+            // A read from the previous overlay must never become a cache hit
+            // after a mod has been enabled or disabled.
+            *self = Self { revision: Some(revision), ..Self::default() };
+        }
         if self.bytes_by_path.contains_key(path)
             || self.paths_read_once.insert(path.to_owned())
             || bytes.len() > MAXIMUM_SINGLE_SHARED_SOURCE_BYTE_CACHE_ENTRY_BYTES
@@ -107,12 +116,6 @@ impl SharedSourceByteCache {
         self.bytes_by_path.insert(path.to_owned(), Arc::from(bytes));
     }
 
-    fn invalidate(&mut self, path: &Path) {
-        self.paths_read_once.remove(path);
-        if let Some(bytes) = self.bytes_by_path.remove(path) {
-            self.retained_bytes = self.retained_bytes.saturating_sub(bytes.len());
-        }
-    }
 }
 
 #[derive(Default)]
@@ -130,11 +133,12 @@ impl AssetArchives {
         let path = z2f::paths::normalize_asset_path_for_case_insensitive_archive_lookup(path);
         #[cfg(feature = "tracing")]
         let _read = bevy::log::info_span!("read_asset_source", path = %path.display()).entered();
+        let revision = self.files.overlay_revision();
         let cached = self
             .shared_source_byte_cache
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&path);
+            .get(revision, &path);
         let (source, result) = if let Some(bytes) = cached {
             ("memory-cache", Ok(bytes))
         } else if self.files.contains(&path) {
@@ -158,12 +162,16 @@ impl AssetArchives {
         } else {
             result
         };
-        if source != "memory-cache" {
+        // Loose installation files can change without an archive revision.
+        // Cache only archive bytes, and reject reads overlapping a toggle.
+        if source == "archive" {
             if let Ok(bytes) = &result {
-                self.shared_source_byte_cache
+                let mut cache = self.shared_source_byte_cache
                     .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .retain_after_read(&path, bytes);
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if self.files.overlay_revision() == revision {
+                    cache.retain_after_read(revision, &path, bytes);
+                }
             }
         }
         #[cfg(feature = "tracing")]
@@ -564,15 +572,6 @@ impl AssetArchives {
         enabled: bool,
     ) -> std::io::Result<Vec<PathBuf>> {
         let changed = self.files.set_archive_enabled(archive, enabled)?;
-        {
-            let mut cache = self
-                .shared_source_byte_cache
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            for change in &changed {
-                cache.invalidate(&change.normalized_asset_path);
-            }
-        }
         let changed_bevy_asset_paths = changed
             .iter()
             .flat_map(|change| {
