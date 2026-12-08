@@ -53,3 +53,13 @@ Continue with evidence-supported, bounded changes while tool access and context 
 - 1203660: prevent negative active-visitor counts and backward month updates in finance history; regression registered.
 - Next: continue static review of finance and saved clock/status, then animal behavior/guest/staff authored definitions. Actor-rich original saves remain unavailable; defer actor-state import rather than invent fields. Revisit exact/loose lookup precedence in higher-level resolvers and optional missing visuals if supported by evidence.
 - All checkpoint changes are unbuilt and use skip-ci commits.
+
+## Review checkpoint — saved finances and animal consumption
+
+- 06a12cf: index saved component month records once, rather than repeatedly scanning them; reject malformed/duplicate keys across all components. This intentionally tightens input validation. 9e62e08: reject negative admission prices before snapshot conversion (negative zoo cash remains representable). Both regression filters registered in 6b27901.
+- 8303205 / 6b27901: animal food/drink completion now rechecks the source's WorldMember against the acting animal's world, in addition to existing type/content checks. Added a synthetic same-world/cross-world regression; staff refills are unchanged.
+- Reviewed animal task selection, runtime candidate facts, cooldowns, welfare calculations, container hydration and food-level application. No speculative changes to native task scoring/need thresholds.
+- Evidence limitation: the supplied file list contains 235 .tsk entries, 78 .beh entries, 205 .bfm entries and 62 .zt2 entries (including maps). The ZIP exports XML but not these files. Their contents are needed for authoritative task/animation and original save continuation comparisons. Do not treat the inventory alone as evidence of their internal semantics.
+- Original gate/crate/recyclables alias targets exist in the supplied inventory, but visual fidelity still needs runtime confirmation.
+- Next: inspect source-definition inheritance and authored need initialization against available animal XML; review staff/guest policy definitions. Defer deeper task semantics until actual .tsk/.beh source is available. Review existing native snapshot restoration separately from original save import.
+- All changes in this checkpoint are uncompiled and use skip-ci commits.
