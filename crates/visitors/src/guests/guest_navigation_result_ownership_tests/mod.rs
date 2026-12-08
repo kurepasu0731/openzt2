@@ -152,9 +152,11 @@ fn current_arrival_hands_off_service_once_without_rechecking_render_transform() 
         )
         .init_resource::<ServiceRequestSequence>()
         .add_systems(Update, begin_viewing);
+    let root = app.world_mut().spawn_empty().id();
     let facility = app
         .world_mut()
         .spawn((
+            WorldMember { root },
             Inspectable {
                 definition: AssetId([1; 16]),
             },
@@ -174,6 +176,7 @@ fn current_arrival_hands_off_service_once_without_rechecking_render_transform() 
             Guest,
             GuestPhase::Visiting,
             GuestNavigationRequest(Some(2)),
+            WorldMember { root },
             GuestDestination {
                 entity: facility,
                 purpose: GuestVisitPurpose::Food,
@@ -207,4 +210,42 @@ fn current_arrival_hands_off_service_once_without_rechecking_render_transform() 
         app.world().get::<GuestNavigationRequest>(guest).unwrap().0,
         None
     );
+}
+
+#[test]
+fn classic_guest_arrival_rejects_stale_or_crated_service_targets() {
+    use openzt2_world_state::world_spawn::world_entity_crating::WorldEntityIsCrated;
+    for cross_world in [true, false] {
+        let mut app = App::new();
+        app.add_message::<Arrived>()
+            .add_message::<NavigationFailed>()
+            .init_resource::<ServiceRequestSequence>()
+            .insert_resource(openzt2_world_state::simulation_time::simulation_clock_types::ZooClock {
+                fractional_tick: Default::default(), tick: 0, absolute_day: 0, tick_in_day: 0,
+            })
+            .add_systems(Update, begin_viewing);
+        let root = app.world_mut().spawn_empty().id();
+        let other = app.world_mut().spawn_empty().id();
+        let facility = app.world_mut().spawn((
+            WorldMember { root: if cross_world { other } else { root } },
+            Inspectable { definition: AssetId([1; 16]) },
+            Visibility::Inherited,
+            ServiceFacility { definition: AssetId([1; 16]), capacity: 1, occupied: 0,
+                payment_trigger: FacilityPaymentTrigger::TimedTicks },
+        )).id();
+        if !cross_world {
+            app.world_mut().entity_mut(facility).insert(WorldEntityIsCrated);
+        }
+        let guest = app.world_mut().spawn((
+            Guest, GuestPhase::Visiting, WorldMember { root },
+            GuestNavigationRequest(Some(2)),
+            GuestDestination { entity: facility, purpose: GuestVisitPurpose::Food },
+        )).id();
+        app.world_mut().write_message(Arrived { entity: guest, request_id: 2, target: Some(facility) });
+        app.update();
+        assert!(app.world().get::<PendingServiceRequest>(guest).is_none());
+        assert!(app.world().get::<GuestDestination>(guest).is_none());
+        assert_eq!(app.world().get::<GuestNavigationRequest>(guest).unwrap().0, None);
+        assert_eq!(app.world().resource::<ServiceRequestSequence>().next_sequence(), 0);
+    }
 }

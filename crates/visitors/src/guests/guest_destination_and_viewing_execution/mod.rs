@@ -31,6 +31,7 @@ use openzt2_zoo_state::transport_tours::transport_rider_types::WaitingForTranspo
 use openzt2_zoo_state::transport_tours::transport_topology_types::TransportStation;
 use openzt2_world_state::world_spawn::persistent_id_types::PersistentId;
 use openzt2_world_state::world_spawn::world_membership_types::WorldMember;
+use openzt2_world_state::world_spawn::world_entity_crating::WorldEntityIsCrated;
 use openzt2_world_state::world_spawn::zoo_entrance_anchor_synchronization::ZooEntrance;
 use super::guest_simulation_calculations::reached_action;
 use super::guest_simulation_calculations::ReachedAction;
@@ -627,10 +628,12 @@ pub(crate) fn begin_viewing(
             &GuestPhase,
             &mut GuestNavigationRequest,
             Option<&GuestViewingTarget>,
+            &WorldMember,
         ),
         (With<Guest>, Without<Viewing>),
     >,
-    targets: Query<(&Visibility, Option<&ServiceFacility>), With<Inspectable>>,
+    targets: Query<(&Visibility, Option<&ServiceFacility>, &WorldMember), (With<Inspectable>, Without<WorldEntityIsCrated>)>,
+    subjects: Query<&WorldMember, (With<Animal>, Without<WorldEntityIsCrated>)>,
     mut commands: Commands,
     clock: Res<ZooClock>,
 ) {
@@ -644,7 +647,7 @@ pub(crate) fn begin_viewing(
         if failed_requests.contains(&(arrival.entity, arrival.request_id)) {
             continue;
         }
-        let Ok((guest, destination, phase, mut request, viewing_target)) =
+        let Ok((guest, destination, phase, mut request, viewing_target, world)) =
             guests.get_mut(arrival.entity)
         else {
             continue;
@@ -670,12 +673,18 @@ pub(crate) fn begin_viewing(
                 .remove::<(GuestDestination, Viewing, GuestViewingTarget)>();
             continue;
         }
-        let Ok((visibility, facility)) = targets.get(destination.entity) else {
+        let Ok((visibility, facility, target_world)) = targets.get(destination.entity) else {
             commands
                 .entity(guest)
                 .remove::<(GuestDestination, Viewing, GuestViewingTarget)>();
             continue;
         };
+        if target_world.root != world.root || viewing_target.is_some_and(|target| {
+            !subjects.get(target.subject).is_ok_and(|subject_world| subject_world.root == world.root)
+        }) {
+            commands.entity(guest).remove::<(GuestDestination, Viewing, GuestViewingTarget)>();
+            continue;
+        }
         match reached_action(destination.purpose, *visibility != Visibility::Hidden) {
             ReachedAction::BeginViewing => {
                 let subject = viewing_target.map_or(destination.entity, |target| target.subject);
