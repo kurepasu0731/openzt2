@@ -77,8 +77,14 @@ impl ArchiveSet {
         // Mods may also name glTF models directly.
         const NETIMMERSE_FIRST_EXTENSIONS: [&str; 4] = ["nif", "bfb", "glb", "gltf"];
         const BLUE_FANG_BFB_FIRST_EXTENSIONS: [&str; 4] = ["bfb", "nif", "glb", "gltf"];
-        let preferred_bfb = prefer_blue_fang_bfb
-            .then(|| Path::new(reference.trim()).with_extension("bfb"));
+        let authored_path = normalize_asset_path_for_case_insensitive_archive_lookup(
+            Path::new(reference.trim()),
+        );
+        // An explicitly authored glTF model is not a legacy NIF. The
+        // renderer preference must not replace it with a same-stem BFB.
+        let preferred_bfb = (prefer_blue_fang_bfb
+            && authored_path.extension().is_none_or(|extension| extension.eq_ignore_ascii_case("nif")))
+            .then(|| authored_path.with_extension("bfb"));
         if let Some(winner) = preferred_bfb.as_ref().and_then(|path| path.to_str()).and_then(|reference| {
             self.resolve_reference_with_optional_basename_fallback(
                 from, reference, &BLUE_FANG_BFB_FIRST_EXTENSIONS, false,
@@ -91,8 +97,7 @@ impl ArchiveSet {
         } else {
             &NETIMMERSE_FIRST_EXTENSIONS
         };
-        let stem = Path::new(reference.trim());
-        let stem = stem.extension().map(|_| stem.with_extension(""));
+        let stem = authored_path.extension().map(|_| authored_path.with_extension(""));
         let resolve = |reference: &str, allow_basename_fallback| {
             self.resolve_reference_with_optional_basename_fallback(
                 from, reference, extensions, allow_basename_fallback,
