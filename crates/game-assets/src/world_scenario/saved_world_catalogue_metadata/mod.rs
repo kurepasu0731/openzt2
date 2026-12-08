@@ -75,7 +75,7 @@ pub fn read_saved_world_display_name(bytes: &[u8]) -> io::Result<String> {
                 depth = depth.checked_sub(1)
                     .ok_or_else(|| invalid("saved zoo nesting underflow"))?;
             }
-            Event::Text(text) if depth == 0 && text.as_ref().iter().any(|byte| !byte.is_ascii_whitespace()) => {
+            Event::Text(text) if depth == 0 && text.iter().any(|byte| !byte.is_ascii_whitespace()) => {
                 return Err(invalid("saved zoo contains text outside its root record"));
             }
             Event::CData(_) if depth == 0 => {
