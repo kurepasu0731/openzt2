@@ -108,7 +108,12 @@ pub(in crate::ui_document::source) fn resolve_selected_ui_source_documents_to_ro
                     span: OrderedSourceDocumentSpan::default(),
                     message: "resolved core UI documents has no gameplay mode document".into(),
                 })
-                .and_then(parse_authored_interaction_cursors_from_gameplay_mode_document)
+                .and_then(|document| {
+                    parse_authored_interaction_cursors_from_gameplay_mode_document(
+                        document,
+                        resolution_profile.classic_edition,
+                    )
+                })
         })
         .transpose()?;
     let placement_preview = interaction_mode_path

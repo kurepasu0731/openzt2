@@ -27,10 +27,12 @@ fn find_nested_ordered_source_document_node_by_name<'a>(
 
 pub(super) fn parse_authored_interaction_cursors_from_gameplay_mode_document(
     document: &OrderedSourceDocument,
+    classic_edition: bool,
 ) -> Result<AuthoredUiInteractionCursors, UiSourceDocumentGap> {
     let required = |tag: &str, attribute: &str| {
         find_nested_ordered_source_document_node_by_name(&document.root.children, tag)
             .and_then(|node| node.attribute(attribute))
+            .filter(|value| !value.trim().is_empty())
             .map(str::to_owned)
             .ok_or_else(|| UiSourceDocumentGap {
                 family: UiSourceDocumentFamily::Ui,
@@ -40,6 +42,19 @@ pub(super) fn parse_authored_interaction_cursors_from_gameplay_mode_document(
                 message: format!("{tag} has no authored {attribute} cursor"),
             })
     };
+    // Classic ZT2 has neither elevated paths nor aquarium tanks. Only an
+    // absent expansion mode may reuse its base-game counterpart; a present
+    // but malformed mode remains an error, as does any missing core mode.
+    let expansion_cursor = |tag: &str, fallback_tag: &str| {
+        if classic_edition
+            && find_nested_ordered_source_document_node_by_name(&document.root.children, tag)
+                .is_none()
+        {
+            required(fallback_tag, "cursor")
+        } else {
+            required(tag, "cursor")
+        }
+    };
     Ok(AuthoredUiInteractionCursors {
         overhead: required("ZTOverheadMode", "cursor")?,
         placement_default: required("ZTPlacementMode", "defaultCursor")?,
@@ -48,12 +63,12 @@ pub(super) fn parse_authored_interaction_cursors_from_gameplay_mode_document(
         fence_default: required("ZTFenceMode", "cursor")?,
         fence_gate: required("ZTFenceMode", "gateCursor")?,
         path: required("ZTPathMode", "cursor")?,
-        elevated_path: required("ZTElevatedPathMode", "cursor")?,
+        elevated_path: expansion_cursor("ZTElevatedPathMode", "ZTPathMode")?,
         biome_default: required("ZTBiomeMode", "cursor")?,
         biome_paint: required("ZTBiomeMode", "paintCursor")?,
         biome_invalid: required("ZTBiomeMode", "invalidCursor")?,
         terrain: required("ZTTerrainCommandReader", "cursor")?,
-        tank: required("ZTTankCommandReader", "cursor")?,
+        tank: expansion_cursor("ZTTankCommandReader", "ZTTerrainCommandReader")?,
         selection_default: required("ZTSelectionMode", "defaultCursor")?,
         selection_pickup: required("ZTSelectionMode", "pickupCursor")?,
         selection_rotate: required("ZTSelectionMode", "rotateCursor")?,
@@ -158,4 +173,63 @@ pub(super) fn parse_authored_placement_preview_from_gameplay_mode_document(
         footprint_invalid_srgba: color(placement, "footprintplace_no")?,
         grid_srgba: color(placement, "grid")?,
     })
+}
+
+#[cfg(test)]
+mod classic_gameplay_cursor_tests {
+    use super::*;
+    use crate::source_document::{
+        blue_fang_source_document_parsing::parse_blue_fang_source_document, path::AssetPath,
+    };
+
+    // Minimal fixture matching the original base-game mode vocabulary and
+    // cursor names, with optional expansion modes inserted by individual tests.
+    fn modes(extra: &str) -> OrderedSourceDocument {
+        let xml = format!(r#"<ZTMainMode><children><ZTGameMode><children>
+            <ZTOverheadMode cursor="game.cur"><children>
+                <ZTPlacementMode defaultCursor="game.cur" pickupCursor="blank.cur" rotateCursor="rotateobj.cur"/>
+                <ZTFenceMode cursor="blank.cur" gateCursor="gate.cur"/>
+                <ZTPathMode cursor="blank.cur"/>
+                <ZTBiomeMode cursor="blank.cur" paintCursor="blank.cur" invalidCursor="game.cur"/>
+                <ZTTerrainCommandReader cursor="blank.cur"/>
+                <ZTSelectionMode defaultCursor="game.cur" pickupCursor="pickup.cur" rotateCursor="rotateobj.cur"/>
+                <ZTDeleteMode cursor="delete.cur"/>
+                {extra}
+            </children></ZTOverheadMode>
+        </children></ZTGameMode></children></ZTMainMode>"#);
+        parse_blue_fang_source_document(AssetPath::new("ui/modes/modes.xml"), xml.as_bytes())
+            .unwrap()
+    }
+
+    #[test]
+    fn classic_missing_expansion_modes_do_not_block_shell() {
+        let document = modes("");
+        let cursors = parse_authored_interaction_cursors_from_gameplay_mode_document(&document, true)
+            .unwrap();
+        assert_eq!(cursors.elevated_path, cursors.path);
+        assert_eq!(cursors.tank, cursors.terrain);
+        assert_eq!(cursors.overhead, "game.cur");
+        assert!(parse_authored_interaction_cursors_from_gameplay_mode_document(&document, false)
+            .is_err());
+    }
+
+    #[test]
+    fn present_expansion_modes_preserve_authored_cursors() {
+        let document = modes(r#"<ZTElevatedPathMode cursor="elevated.cur"/><ZTTankCommandReader cursor="tank.cur"/>"#);
+        for classic in [false, true] {
+            let cursors = parse_authored_interaction_cursors_from_gameplay_mode_document(&document, classic)
+                .unwrap();
+            assert_eq!(cursors.elevated_path, "elevated.cur");
+            assert_eq!(cursors.tank, "tank.cur");
+        }
+    }
+
+    #[test]
+    fn malformed_present_modes_are_not_silently_replaced() {
+        for extra in [r#"<ZTElevatedPathMode/>"#, r#"<ZTTankCommandReader cursor=""/>"#] {
+            let document = modes(extra);
+            assert!(parse_authored_interaction_cursors_from_gameplay_mode_document(&document, true)
+                .is_err());
+        }
+    }
 }

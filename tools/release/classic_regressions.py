@@ -18,6 +18,7 @@ FILTERS = {
         "saved_context_normalization_tests",
         "direct_and_wrapped_saved_contexts_produce_the_same_map_metadata",
         "classic_japanese_locale_tests",
+        "classic_gameplay_cursor_tests",
         "classic_standalone_localization_entry_is_not_lost",
         "classic_inline_localized_spacing_survives_lowering",
         "classic_localized_format_tests",
