@@ -211,14 +211,54 @@ fn lower_cues(
     document: &OrderedSourceDocument,
     resolve_clip: &impl Fn(&Path, &str) -> Option<String>,
 ) -> Result<Vec<AudioCue>, AudioDocumentDiagnostic> {
-    descendants(&document.root)
+    let mut cues = descendants(&document.root)
         .filter(|node| is_factory(node))
         .filter_map(|factory| match lower_cue(document, factory, resolve_clip) {
             Ok(Some(cue)) => Some(Ok(cue)),
             Ok(None) => None,
             Err(error) => Some(Err(error)),
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    restore_missing_wetland_bird_cue(document, resolve_clip, &mut cues);
+    Ok(cues)
+}
+
+/// The original wetland ambience references MarshWren02 and ships its WAV,
+/// but omits the factory definition. Reuse the authored MarshWren01 mixing
+/// policy for that second recording, only if the missing cue is referenced
+/// and the actual recording exists. Never replace an explicit factory.
+fn restore_missing_wetland_bird_cue(
+    document: &OrderedSourceDocument,
+    resolve_clip: &impl Fn(&Path, &str) -> Option<String>,
+    cues: &mut Vec<AudioCue>,
+) {
+    if !document.path.key().eq_ignore_ascii_case("world/soundtags/wetlands.xml") {
+        return;
+    }
+    const MISSING: &str = "B_WL_MarshWren02";
+    let missing_id = cue_id(MISSING);
+    if descendants(&document.root).any(|node| {
+        is_factory(node) && attr(node, "name").is_some_and(|name| cue_id(name) == missing_id)
+    }) || !cues.iter().any(|cue| cue.variants.iter().any(|variant| {
+        variant.flags & VARIANT_CUE_REFERENCE != 0 && variant.source_id == missing_id
+    })) {
+        return;
+    }
+    let Some(template) = cues.iter().find(|cue| cue.id == cue_id("B_WL_MarshWren01")) else {
+        return;
+    };
+    if template.variants.len() != 1 || template.variants[0].flags & VARIANT_CUE_REFERENCE != 0 {
+        return;
+    }
+    let Some(clip) = resolve_clip(Path::new(document.path.as_str()), "sound/B_WL_MarshWren02.wav") else {
+        return;
+    };
+    let mut restored = template.clone();
+    restored.id = missing_id;
+    restored.name = MISSING.to_owned();
+    restored.variants[0].source_id = AssetId::from_virtual_path(&clip);
+    restored.variants[0].source = clip;
+    cues.push(restored);
 }
 
 fn lower_cue(
@@ -442,5 +482,45 @@ fn usage_for(path: &str, factory: &str, cue: &str, variants: &[AudioVariant]) ->
         AudioUsage::Ambient
     } else {
         AudioUsage::Effect
+    }
+}
+
+#[cfg(test)]
+mod classic_missing_wetland_cue_tests {
+    use super::*;
+    use crate::source_document::{
+        blue_fang_source_document_parsing::parse_blue_fang_source_document, path::AssetPath,
+    };
+
+    fn wetland(extra: &str) -> OrderedSourceDocument {
+        let source = format!(r#"<soundtags>
+            <BF2DSndFactory name="B_WL_MarshWren01"><snd name="sound/B_WL_MarshWren01.wav" minvolume=".2" maxvolume=".25"/></BF2DSndFactory>
+            <BFAmbient2DSndFactory name="birds"><snd name="B_WL_MarshWren02"/></BFAmbient2DSndFactory>
+            {extra}
+        </soundtags>"#);
+        parse_blue_fang_source_document(AssetPath::new("world/soundtags/wetlands.xml"), source.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn recovers_only_an_existing_second_recording() {
+        let document = wetland("");
+        let resolve = |_: &Path, path: &str| Some(path.to_ascii_lowercase());
+        let output = lower(&document, &resolve).unwrap();
+        let restored = output.cues.iter().find(|cue| cue.id == cue_id("B_WL_MarshWren02")).unwrap();
+        assert_eq!(restored.variants[0].source, "sound/b_wl_marshwren02.wav");
+        assert_eq!(restored.variants[0].gain, [0.2, 0.25]);
+        let missing = lower(&document, &|_, path| {
+            (!path.contains("02")).then(|| path.to_owned())
+        }).unwrap();
+        assert!(!missing.cues.iter().any(|cue| cue.id == cue_id("B_WL_MarshWren02")));
+    }
+
+    #[test]
+    fn explicit_cue_retains_its_own_mixing_policy() {
+        let document = wetland(r#"<BF2DSndFactory name="B_WL_MarshWren02"><snd name="sound/B_WL_MarshWren02.wav" volume=".5"/></BF2DSndFactory>"#);
+        let output = lower(&document, &|_, path| Some(path.to_owned())).unwrap();
+        let matching = output.cues.iter().filter(|cue| cue.id == cue_id("B_WL_MarshWren02")).collect::<Vec<_>>();
+        assert_eq!(matching.len(), 1);
+        assert_eq!(matching[0].variants[0].gain, [0.5, 0.5]);
     }
 }
