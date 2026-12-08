@@ -87,6 +87,10 @@ pub fn corrected_classic_model_path(path: &str) -> Option<&'static str> {
          "entities/objects/fences/bamboogate_st/bamboo_st_post.nif"),
         ("entities/objects/fences/lowbamboogate_st/lowbamboogate_st_post.nif",
          "entities/objects/fences/lowbamboogate_st/lowbamboo_st_post.nif"),
+        // The tall jungle gate has no dedicated post. Its matching tall
+        // jungle fence has the same theme and broken-fence definition.
+        ("entities/objects/fences/junglefencegate_jt/junglefencegate_jt_post.nif",
+         "entities/objects/fences/junglefence_jt/junglefence_jt_post.nif"),
         // The classic biome definition includes an A suffix absent from the archive.
         ("biomes/z_detail/tropicalrainforest/detailsmallrocka_rainforest.nif",
          "biomes/z_detail/tropicalrainforest/detailsmallrock_rainforest.nif"),
