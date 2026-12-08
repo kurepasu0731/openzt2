@@ -265,9 +265,16 @@ fn inject_prefix_declarations(mut text: String, prefixes: &BTreeSet<String>) -> 
     // An attribute can itself contain '>'. Find the actual closing delimiter
     // so an existing namespace declared later in the start tag is preserved.
     let root_end = find_tag_end(&text, start).map_or(name_end, |end| end - 1);
-    let root = &text[start..root_end];
+    let mut attributes = &text[name_end..root_end];
+    let mut declared = BTreeSet::new();
+    while let Some((name, value, remainder)) = take_attribute(attributes) {
+        if let (Some(prefix), Some(_)) = (name.strip_prefix("xmlns:"), value) {
+            declared.insert(prefix);
+        }
+        attributes = remainder;
+    }
     let declarations = prefixes.iter().fold(String::new(), |mut output, prefix| {
-        if !root.contains(&format!("xmlns:{prefix}=")) {
+        if !declared.contains(prefix.as_str()) {
             output.push_str(" xmlns:");
             output.push_str(prefix);
             output.push_str("=\"");
@@ -472,5 +479,16 @@ mod classic_observed_xml_syntax_tests {
         let document = roxmltree::Document::parse(&repaired).unwrap();
         assert_eq!(document.root_element().attribute("caption"), Some(">"));
         assert_eq!(document.root_element().first_element_child().unwrap().tag_name().namespace(), Some("urn:example"));
+    }
+
+    #[test]
+    fn namespace_like_caption_does_not_suppress_missing_declaration() {
+        let repaired = repair_observed_blue_fang_xml_like_document_syntax(
+            Path::new("feedback.xml"), r#"<root caption="xmlns:bf=example"><bf:child/></root>"#,
+        );
+        let document = roxmltree::Document::parse(&repaired).unwrap();
+        assert_eq!(document.root_element().attribute("caption"), Some("xmlns:bf=example"));
+        assert_eq!(document.root_element().first_element_child().unwrap().tag_name().namespace(),
+            Some("urn:openzt2:bfxml-prefix:bf"));
     }
 }
