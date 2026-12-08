@@ -141,3 +141,30 @@ fn unaffordable_admission_preserves_balances_and_routes_guest_out() {
         .resource::<Messages<GuestArrived>>()
         .is_empty());
 }
+
+#[test]
+fn classic_admission_payment_refuses_stale_world_phase_and_duplicate_operations() {
+    use super::guest_admission_types::AdmissionPaymentPending;
+    use super::account_transaction_types::{Account, TransactionKind};
+    for case in 0..3 {
+        let mut app = create_application_with_guest_admission_payment(Money(125));
+        let guest = spawn_arriving_guest_with_wallet(&mut app, Money(500));
+        let mut root = app.world().get::<WorldMember>(guest).unwrap().root;
+        if case == 1 {
+            app.world_mut().entity_mut(guest).insert(GuestPhase::Leaving);
+        } else if case == 2 {
+            root = app.world_mut().spawn_empty().id();
+        }
+        for _ in 0..2 {
+            let operation = app.world_mut().spawn((AdmissionPaymentPending { guest }, WorldMember { root })).id();
+            app.world_mut().write_message(TransactionRequest {
+                operation, debit: Account::Entity(guest), credit: Account::Zoo, amount: Money(125),
+                kind: TransactionKind::Admission, subject: Some(guest),
+            });
+        }
+        app.update();
+        assert_eq!(app.world().get::<Wallet>(guest).unwrap().0, Money(if case == 0 { 375 } else { 500 }));
+        assert_eq!(app.world().resource::<ZooCash>().0, Money(if case == 0 { 1125 } else { 1000 }));
+        assert_eq!(app.world().resource::<Messages<GuestArrived>>().len(), if case == 0 { 1 } else { 0 });
+    }
+}

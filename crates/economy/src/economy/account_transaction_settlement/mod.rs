@@ -4,6 +4,8 @@ use openzt2_world_state::world_spawn::world_membership_types::WorldMember;
 use openzt2_world_state::world_spawn::world_entity_crating::WorldEntityIsCrated;
 use openzt2_game_data::world_definitions::facilities_and_maintenance::FacilityPaymentTrigger;
 use openzt2_zoo_state::behavior_task_execution_types::BehaviorTaskExecutionState;
+use openzt2_zoo_state::guests::guest_simulation_types::{Guest, GuestPhase};
+use openzt2_zoo_state::economy::guest_admission_types::AdmissionPaymentPending;
 use openzt2_zoo_state::behavior_task_execution_types::PendingBehaviorTaskFailure;
 use openzt2_zoo_state::economy::general_economy_types::{
     GeneralEconomyLedger, GeneralEconomyTransaction,
@@ -118,6 +120,8 @@ pub(super) fn settle_requested_account_transactions(
         Option<&KeeperRefillPayment>,
         Option<&GeneralEconomyTransaction>,
         Option<&ServicePaymentPending>,
+        Option<&AdmissionPaymentPending>,
+        Option<&WorldMember>,
     )>,
     mut behavior_tasks: Query<
         (&mut BehaviorTaskExecutionState, &PendingBehaviorTransaction),
@@ -127,8 +131,10 @@ pub(super) fn settle_requested_account_transactions(
     mut keeper_refills: KeeperRefillSettlement,
     service_customers: Query<(&ServiceReservation, &ServiceProgress, &ServicePaymentInFlight, &WorldMember)>,
     service_facilities: Query<(&ServiceFacility, &WorldMember), Without<WorldEntityIsCrated>>,
+    admission_guests: Query<(&GuestPhase, &WorldMember), With<Guest>>,
 ) {
     operations_settled_this_tick.clear();
+    let mut paid_admission_guests = HashSet::new();
     if let (Some(ledger), Some(calendar)) = (general_ledger.as_deref_mut(), calendar.as_deref()) {
         ledger.enter_calendar_month(
             u32::from(calendar.year) * 12 + u32::from(calendar.month.saturating_sub(1)),
@@ -142,7 +148,7 @@ pub(super) fn settle_requested_account_transactions(
         }
         if transaction_operations
             .get(request.operation)
-            .is_ok_and(|(settled, _, _, _, _)| settled.is_some())
+            .is_ok_and(|(settled, _, _, _, _, _, _)| settled.is_some())
             || !operations_settled_this_tick.insert(request.operation)
         {
             continue;
@@ -152,7 +158,7 @@ pub(super) fn settle_requested_account_transactions(
             // Authored payments are valid only while the originating instruction
             // still owns the request. Act -> Economy may cross a failure/restart.
             // Other producers retain their existing settlement contracts.
-            if let Ok((_, Some(owner), _, _, _)) = transaction_operations.get(request.operation) {
+            if let Ok((_, Some(owner), _, _, _, _, _)) = transaction_operations.get(request.operation) {
                 let valid = behavior_tasks
                     .get(owner.actor)
                     .is_ok_and(|(task, pending)| {
@@ -167,7 +173,7 @@ pub(super) fn settle_requested_account_transactions(
             }
             // Timer-owned payments may settle only while the original
             // reservation and operation still belong to the customer.
-            if let Ok((_, _, _, _, Some(payment))) = transaction_operations.get(request.operation) {
+            if let Ok((_, _, _, _, Some(payment), _, _)) = transaction_operations.get(request.operation) {
                 let valid = request.kind == super::account_transaction_types::TransactionKind::Service
                     && request.debit == Account::Entity(payment.customer)
                     && request.credit == Account::Zoo
@@ -188,6 +194,27 @@ pub(super) fn settle_requested_account_transactions(
                     return Err(TransactionRejection::Cancelled);
                 }
             }
+            // Gate payment is not valid once the guest has left the
+            // arriving phase or the operation belongs to a different zoo.
+            let admission_guest = if let Ok((_, _, _, _, _, Some(payment), operation_world)) =
+                transaction_operations.get(request.operation)
+            {
+                let valid = request.kind == super::account_transaction_types::TransactionKind::Admission
+                    && request.debit == Account::Entity(payment.guest)
+                    && request.credit == Account::Zoo
+                    && request.subject == Some(payment.guest)
+                    && !paid_admission_guests.contains(&payment.guest)
+                    && admission_guests.get(payment.guest).is_ok_and(|(phase, guest_world)| {
+                        *phase == GuestPhase::Arriving
+                            && operation_world.is_some_and(|world| world.root == guest_world.root)
+                    });
+                if !valid {
+                    return Err(TransactionRejection::Cancelled);
+                }
+                Some(payment.guest)
+            } else {
+                None
+            };
             let debit_account_balance = read_account_balance_for_transaction(
                 request.debit,
                 zoo_cash.0,
@@ -206,7 +233,7 @@ pub(super) fn settle_requested_account_transactions(
 
             let general_cash_change = if transaction_operations
                 .get(request.operation)
-                .is_ok_and(|(_, _, _, provenance, _)| provenance.is_some())
+                .is_ok_and(|(_, _, _, provenance, _, _, _)| provenance.is_some())
                 && general_ledger
                     .as_deref()
                     .is_some_and(|ledger| ledger.cash().is_some())
@@ -226,7 +253,7 @@ pub(super) fn settle_requested_account_transactions(
                 None
             };
 
-            if let Ok((_, Some(owner), Some(refill), _, _)) =
+            if let Ok((_, Some(owner), Some(refill), _, _, _, _)) =
                 transaction_operations.get(request.operation)
             {
                 let (mut task, _) = behavior_tasks
@@ -270,6 +297,9 @@ pub(super) fn settle_requested_account_transactions(
                         Account::External => {}
                     }
                 }
+            }
+            if let Some(guest) = admission_guest {
+                paid_admission_guests.insert(guest);
             }
             Ok::<(), TransactionRejection>(())
         })();
