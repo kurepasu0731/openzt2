@@ -293,6 +293,28 @@ fn lower_cue(
     }))
 }
 
+fn is_optional_web_message_clip(document: &str, clip: &str) -> bool {
+    canonical_path(document) == "ui/sound/config.xml"
+        && matches!(
+            canonical_path(clip).as_str(),
+            "tmp/motd10.wav" | "tmp/motd50.wav" | "tmp/motd100.wav"
+        )
+}
+
+#[cfg(test)]
+mod optional_web_message_audio_tests {
+    use super::is_optional_web_message_clip;
+
+    #[test]
+    fn only_known_temporary_web_message_paths_are_optional() {
+        assert!(is_optional_web_message_clip("UI/Sound/config.xml", "tmp\\motd100.wav"));
+        assert!(is_optional_web_message_clip("ui/sound/config.xml", "tmp/motd50.wav"));
+        assert!(is_optional_web_message_clip("ui/sound/config.xml", "tmp/motd10.wav"));
+        assert!(!is_optional_web_message_clip("entities/sound/chicken.xml", "tmp/motd100.wav"));
+        assert!(!is_optional_web_message_clip("ui/sound/config.xml", "tmp/other.wav"));
+    }
+}
+
 fn lower_variant(
     document: &OrderedSourceDocument,
     factory: &OrderedSourceDocumentNode,
@@ -313,12 +335,22 @@ fn lower_variant(
             crate::original_game_asset_typo_fixups::corrected_audio_clip_path(source)
                 .and_then(|corrected| resolve_clip(owner, corrected))
         }) else {
-            bevy::log::warn!(
-                document = document.path.as_str(),
-                cue = factory.attribute("name").unwrap_or_default(),
-                clip = source,
-                "Audio clip is unavailable; skipping this variant"
-            );
+            // Web-delivered message-of-the-day recordings are temporary,
+            // not mandatory assets of the installed game.
+            if is_optional_web_message_clip(document.path.as_str(), source) {
+                bevy::log::debug!(
+                    document = document.path.as_str(),
+                    clip = source,
+                    "Optional web message audio is not cached"
+                );
+            } else {
+                bevy::log::warn!(
+                    document = document.path.as_str(),
+                    cue = factory.attribute("name").unwrap_or_default(),
+                    clip = source,
+                    "Audio clip is unavailable; skipping this variant"
+                );
+            }
             return Ok(None);
         };
         resolved
@@ -363,7 +395,7 @@ fn lower_variant(
         )
     });
     let min_distance = if let Some(value) = corrected_min_distance {
-        bevy::log::warn!(
+        bevy::log::info!(
             document = document.path.as_str(),
             field = "mindist",
             "applying known original-game black rhinoceros distance typo correction"
