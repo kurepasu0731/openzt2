@@ -15,6 +15,7 @@ FILTERS = {
     ),
     "openzt2_game_assets": (
         "classic_guest_policy_tests",
+        "building_lowers_its_node_parented_model_binders",
         "species_precedence_tests",
         "classic_adoption_tests",
         "saved_context_catalogue_tests",
