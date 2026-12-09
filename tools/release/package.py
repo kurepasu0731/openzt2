@@ -176,6 +176,10 @@ def package(identifier, profile="release", portable_only=False):
             require_binary_architecture(library, target)
         shutil.copy2(WORKSPACE / "README.md", payload / "README.txt")
         shutil.copytree(licenses, payload / "licenses")
+        if portable_only:
+            for filename in ("Start-TestPlay.cmd", "Start-TestPlay.ps1", "TEST-PLAY-JA.txt"):
+                shutil.copy2(WORKSPACE / "tools/release/windows" / filename, payload / filename)
+            (payload / "BUILD_COMMIT.txt").write_text(os.environ.get("GITHUB_SHA", "unknown") + "\n", encoding="utf-8")
         with zipfile.ZipFile(output / f"{name}.zip", "w", compression=zipfile.ZIP_DEFLATED,
                              strict_timestamps=False) as archive:
             for file in sorted(payload.rglob("*")):
