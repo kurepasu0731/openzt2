@@ -127,11 +127,12 @@ pub(super) fn lower_parented_named_physical_presentations(
         {
             continue;
         }
-        let Some(binder) = binders.iter().copied().find(|binder| {
+        let mut matching_binders = binders.iter().copied().filter(|binder| {
             binder
                 .attribute_named_any(&["binderName"])
                 .is_some_and(|name| source_document_names_are_semantically_equal(name, child))
-        }) else {
+        });
+        let Some(binder) = matching_binders.next() else {
             continue;
         };
         if binder
@@ -140,7 +141,13 @@ pub(super) fn lower_parented_named_physical_presentations(
         {
             continue;
         }
-        let Some(component) = find_presentation_component(binder).filter(|component| {
+        // A concrete guest can override only the head's random textures,
+        // leaving the model in its inherited binder (e.g. YoungMale_01).
+        // An explicitly optional most-specific binder still stays excluded.
+        let Some(component) = std::iter::once(binder)
+            .chain(matching_binders)
+            .find_map(find_presentation_component)
+            .filter(|component| {
             !source_document_names_are_semantically_equal(
                 component.name.as_str(),
                 "BFActorComponent",
@@ -411,7 +418,7 @@ mod tests {
                 &format!("{model}#scene"),
             );
         }
-        scenes.register_archive_resolved_actor_scene_asset_path("vendor.bfm", "vendor.nif#scene");
+        scenes.register_archive_resolved_actor_scene_asset_path("vendor.bfm", "vendor.nif#scene".to_owned());
         let document =
             lower_resolved_world_definition_source_document_closure_to_canonical_document(
                 &[building],
@@ -465,6 +472,46 @@ mod tests {
             "required vendor actors are attached; optional alternatives remain excluded"
         );
         Ok(())
+    }
+
+    #[test]
+    fn classic_guest_head_inherits_model_from_family_binder() {
+        use crate::source_document::resolved_source_record_index::SourceIndex;
+        use super::lower_parented_named_physical_presentations;
+        use std::collections::BTreeMap;
+
+        let parent = parse_blue_fang_source_document(
+            AssetPath::new("youngmale.xml"),
+            br#"<BFTypedBinder binderType="Guest_Young_M" abstract="true">
+              <types><entity><Guest><Guest_Young_M/></Guest></entity></types>
+              <instance><BFGEntity><physObjParenting>
+                <parentObj parent="mainObj" child="headObj" rottype="use" postype="use" attachnode="Link_Head"/>
+              </physObjParenting></BFGEntity></instance>
+              <binder><BFNamedBinder binderName="headObj"><instance><BFPhysObj>
+                <BFSimpleLODComponent modelfile="head.nif" scale="0.95"/>
+              </BFPhysObj></instance></BFNamedBinder></binder>
+            </BFTypedBinder>"#,
+        ).expect("family binder");
+        let child = parse_blue_fang_source_document(
+            AssetPath::new("youngmale_01.xml"),
+            br#"<BFTypedBinder binderType="Guest_Young_M_01">
+              <types><entity><Guest><Guest_Young_M><Guest_Young_M_01/></Guest_Young_M></Guest></entity></types>
+              <binder><BFNamedBinder binderName="headObj"><instance><BFPhysObj/></instance></BFNamedBinder></binder>
+            </BFTypedBinder>"#,
+        ).expect("concrete binder");
+        let documents = [parent, child];
+        let index = SourceIndex::build(&documents).expect("source index");
+        let record = index.find("guest_young_m_01").expect("concrete guest");
+        let scenes = BTreeMap::from([("head.nif".to_owned(), "head.nif#scene".to_owned())]);
+        let presentations = lower_parented_named_physical_presentations(&record, &scenes)
+            .expect("inherited head");
+        assert_eq!(presentations.len(), 1);
+        let head = &presentations[0];
+        assert_eq!(head.name, AssetId::from_key("headobj"));
+        assert_eq!(head.prefab, AssetId::from_virtual_path("head.nif#scene"));
+        assert_eq!(head.attach_node.as_deref(), Some("Link_Head"));
+        assert_eq!(head.scale, 0.95);
+        assert!(head.inherit_attach_rotation);
     }
 
     #[test]
