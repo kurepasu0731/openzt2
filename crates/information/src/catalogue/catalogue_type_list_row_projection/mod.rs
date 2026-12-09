@@ -52,7 +52,7 @@ pub(crate) fn project_catalogue_entries_to_authored_type_list_rows(
     selected_entry: Res<SelectedCatalogueEntry>,
     children: Query<&Children>,
     mut visual_images: Query<
-        (Entity, Option<&mut ImageNode>, Option<&UiSourceRect>),
+        (Entity, Option<&mut ImageNode>, Option<&UiSourceRect>, Option<&Node>),
         (With<UiVisualLayer>, Without<UiListRow>),
     >,
     mut rows: Query<(
@@ -156,19 +156,15 @@ pub(crate) fn project_catalogue_entries_to_authored_type_list_rows(
         }
         let icon = AssetId(entry.icon.0);
         let texture = definitions.texture_image(icon);
-        if bound.is_none() {
-            debug!(
-                row = row.index,
-                ?icon,
-                resolved = texture.is_some(),
-                "binding catalogue row"
-            );
-        }
-        if let Some(handle) = texture {
+        let binding_changed = bound.is_none_or(|bound| bound.definition != entry.definition);
+        let mut visual_targets = 0usize;
+        let has_root_image = image.is_some();
+        if let Some(handle) = texture.as_ref() {
             if let Some(mut image) = image {
-                if image.image != handle {
+                if image.image != *handle {
                     image.image = handle.clone();
                 }
+                image.image_mode = NodeImageMode::Stretch;
             }
             // Purchase-icon fragments express interaction states as ordinary
             // Bevy visual children. Bind the catalogue texture to those
@@ -177,24 +173,41 @@ pub(crate) fn project_catalogue_entries_to_authored_type_list_rows(
             // catalogue renderer or copied row model.
             if let Ok(children) = children.get(entity) {
                 for child in children.iter() {
-                    if let Ok((visual, image, source_rect)) = visual_images.get_mut(child) {
+                    if let Ok((visual, image, source_rect, node)) = visual_images.get_mut(child) {
+                        visual_targets += 1;
                         if let Some(mut image) = image {
-                            if image.image != handle {
-                                image.image = handle.clone();
-                            }
+                            apply_catalogue_visual_texture(&mut image, handle, source_rect);
                         } else {
                             let mut image = ImageNode::new(handle.clone());
-                            image.rect = source_rect.map(|rect| Rect {
-                                min: Vec2::new(rect.0[0] as f32, rect.0[1] as f32),
-                                max: Vec2::new(
-                                    (rect.0[0] + rect.0[2]) as f32,
-                                    (rect.0[1] + rect.0[3]) as f32,
-                                ),
-                            });
+                            apply_catalogue_visual_texture(&mut image, handle, source_rect);
                             commands.entity(visual).insert(image);
+                        }
+                        // State layers can be metadata-only until an icon is
+                        // supplied. Give such layers the authored row's full
+                        // destination, rather than an implicit auto-sized Node.
+                        if node.is_none() {
+                            commands.entity(visual).insert(Node {
+                                position_type: PositionType::Absolute,
+                                left: px(0.0), top: px(0.0),
+                                width: percent(100.0), height: percent(100.0),
+                                ..default()
+                            });
                         }
                     }
                 }
+            }
+        }
+        if binding_changed {
+            debug!(
+                row = row.index, ?icon,
+                resolved = texture.is_some(),
+                has_root_image, visual_targets,
+                "binding catalogue row"
+            );
+            if icon != AssetId::default() && (texture.is_none() || (!has_root_image && visual_targets == 0)) {
+                warn!(row = row.index, ?icon, definition = ?entry.definition,
+                    resolved = texture.is_some(), visual_targets,
+                    "catalogue icon could not be bound to an authored visual");
             }
         }
         let definition = AssetId(entry.definition.0);
@@ -224,5 +237,45 @@ pub(crate) fn project_catalogue_entries_to_authored_type_list_rows(
                 commands.entity(entity).remove::<UiLongTooltipKey>();
             }
         }
+    }
+}
+
+fn apply_catalogue_visual_texture(
+    image: &mut ImageNode,
+    handle: &Handle<Image>,
+    source_rect: Option<&UiSourceRect>,
+) {
+    if image.image != *handle {
+        image.image = handle.clone();
+    }
+    image.image_mode = NodeImageMode::Stretch;
+    // The source rectangle belongs to the authored interaction state, not
+    // the previously displayed asset. Reapply it on both insertion and reuse.
+    image.rect = source_rect.map(|rect| Rect {
+        min: Vec2::new(rect.0[0] as f32, rect.0[1] as f32),
+        max: Vec2::new(
+            (rect.0[0] + rect.0[2]) as f32,
+            (rect.0[1] + rect.0[3]) as f32,
+        ),
+    });
+}
+
+#[cfg(test)]
+mod classic_catalogue_visual_tests {
+    use super::*;
+
+    #[test]
+    fn catalogue_icons_fill_authored_row_and_sample_the_state_rectangle() {
+        let handle = Handle::<Image>::default();
+        let mut image = ImageNode::new(handle.clone());
+        let normal = UiSourceRect([3, 5, 57, 48]);
+        let highlighted = UiSourceRect([3, 69, 57, 48]);
+        apply_catalogue_visual_texture(&mut image, &handle, Some(&normal));
+        assert!(matches!(image.image_mode, NodeImageMode::Stretch));
+        assert_eq!(image.rect, Some(Rect { min: Vec2::new(3.0, 5.0), max: Vec2::new(60.0, 53.0) }));
+        apply_catalogue_visual_texture(&mut image, &handle, Some(&highlighted));
+        assert_eq!(image.rect, Some(Rect { min: Vec2::new(3.0, 69.0), max: Vec2::new(60.0, 117.0) }));
+        apply_catalogue_visual_texture(&mut image, &handle, None);
+        assert_eq!(image.rect, None);
     }
 }
