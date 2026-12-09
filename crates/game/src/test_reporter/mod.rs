@@ -7,6 +7,7 @@ use std::{
 };
 
 use bevy::{
+    asset::UntypedAssetLoadFailedEvent,
     prelude::*,
     render::view::screenshot::{save_to_disk, Screenshot},
     time::Real,
@@ -21,7 +22,10 @@ use openzt2_interface_state::{
         entity_selection_types::{Inspectable, SelectedEntity},
     },
     input::input_types::{ActionRequest, PrimaryPointerInputState},
+    ui::{authored_ui_activation_contracts::UiNodeActivated,
+        authored_ui_node_projection_components::UiNodeId},
 };
+use openzt2_zoo_state::audio::audio_playback_message_types::{PlayAudioClip, PlayAudioCue, PlayPositionedAudioCue, StopAudioCue};
 
 const HISTORY_WINDOW: Duration = Duration::from_secs(60);
 const MAX_HISTORY: usize = 2048;
@@ -89,7 +93,7 @@ pub(super) fn install(app: &mut App) {
         frame_sum: 0.0,
         frame_max: 0.0,
     })
-    .add_systems(Last, record_and_capture);
+    .add_systems(Last, (record_domain_events, record_and_capture).chain());
 }
 
 fn category(keys: &ButtonInput<KeyCode>) -> Option<&'static str> {
@@ -101,6 +105,38 @@ fn category(keys: &ButtonInput<KeyCode>) -> Option<&'static str> {
         return None;
     }
     CATEGORIES.iter().find_map(|(key, name)| keys.just_pressed(*key).then_some(*name))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn record_domain_events(
+    mut report: ResMut<Reporter>,
+    mut ui: MessageReader<UiNodeActivated>,
+    nodes: Query<&UiNodeId>,
+    mut cues: MessageReader<PlayAudioCue>,
+    mut positioned: MessageReader<PlayPositionedAudioCue>,
+    mut clips: MessageReader<PlayAudioClip>,
+    mut stops: MessageReader<StopAudioCue>,
+    mut failures: MessageReader<UntypedAssetLoadFailedEvent>,
+) {
+    let elapsed = report.started.elapsed();
+    for event in ui.read() {
+        report.push(elapsed, format!("ui activation {event:?} authored={:?}", nodes.get(event.node).ok()));
+    }
+    for event in cues.read() {
+        report.push(elapsed, format!("audio request {event:?}"));
+    }
+    for event in positioned.read() {
+        report.push(elapsed, format!("positioned audio request {event:?}"));
+    }
+    for event in clips.read() {
+        report.push(elapsed, format!("clip request {event:?}"));
+    }
+    for event in stops.read() {
+        report.push(elapsed, format!("audio stop {event:?}"));
+    }
+    for event in failures.read() {
+        report.push(elapsed, format!("asset load failed {}: {}", event.path, event.error));
+    }
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
