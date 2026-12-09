@@ -16,6 +16,7 @@ FILTERS = {
     "openzt2_game_assets": (
         "classic_guest_policy_tests",
         "building_lowers_its_node_parented_model_binders",
+        "classic_guest_head_inherits_model_from_family_binder",
         "species_precedence_tests",
         "classic_adoption_tests",
         "saved_context_catalogue_tests",
@@ -129,6 +130,9 @@ FILTERS = {
         "behavior_owned_service_reservation_gate_tests",
         "behavior_owned_service_settlement_gate_tests",
         "repeated_transaction_operation_is_settled_exactly_once",
+    ),
+    "openzt2_world": (
+        "node_attachment_tests",
     ),
     "openzt2_visitors": (
         "guest_arrival_grid_tests",
