@@ -63,6 +63,7 @@ impl Plugin for AudioPlugin {
                     main_menu_music_playback::play_main_menu_music_when_audio_is_ready,
                     execute_audio_stop_requests,
                     audio_cue_playback::forward_positioned_audio_cue_playback_requests,
+                    play_committed_object_placement_sound,
                     execute_audio_cue_playback_requests,
                     execute_direct_audio_clip_playback_requests,
                     start_deferred_audio_playback_after_delays_finish,
@@ -73,5 +74,60 @@ impl Plugin for AudioPlugin {
                         openzt2_world_state::application_schedule::WaterPresentationSet::Rendering,
                     ),
             );
+    }
+}
+
+
+/// The native UI sound manager defines the generic placement cue. Use the
+/// completed construction event, not preview creation or domain application:
+/// the latter can still be rolled back if another domain rejects the edit.
+fn play_committed_object_placement_sound(
+    mut committed: MessageReader<openzt2_zoo_state::construction::construction_transaction_types::ConstructionCommitted>,
+    edits: Query<&openzt2_zoo_state::placement::placement_transaction_types::PreparedObjectPlacementEdit>,
+    mut requests: MessageWriter<PlayAudioCue>,
+) {
+    use openzt2_zoo_state::placement::placement_transaction_types::PreparedObjectPlacementEditMutationKind;
+    let mut played = bevy::platform::collections::HashSet::new();
+    for commit in committed.read() {
+        if !played.insert(commit.transaction) {
+            continue;
+        }
+        if !edits.get(commit.transaction).is_ok_and(|edit| {
+            edit.mutations.iter().any(|mutation| matches!(mutation.mutation,
+                PreparedObjectPlacementEditMutationKind::Create | PreparedObjectPlacementEditMutationKind::Relocate))
+        }) {
+            continue;
+        }
+        requests.write(PlayAudioCue {
+            cue: openzt2_game_data::AssetId::from_key("audio-cue:placement"),
+            emitter: None,
+            selection: commit.transaction.to_bits(),
+            priority: 0,
+            force_looped: false,
+        });
+    }
+}
+
+#[cfg(test)]
+mod classic_placement_sound_tests {
+    use super::*;
+    use openzt2_zoo_state::{
+        construction::construction_transaction_types::ConstructionCommitted,
+        economy::money_types::Money,
+            };
+
+    #[test]
+    fn unrelated_construction_does_not_emit_object_placement_sound() {
+        let mut app = App::new();
+        app.add_message::<ConstructionCommitted>()
+            .add_message::<PlayAudioCue>()
+            .add_systems(Update, play_committed_object_placement_sound);
+        // An unrelated (e.g. terrain-only) transaction has no object edit.
+        let unrelated = app.world_mut().spawn_empty().id();
+        app.world_mut().write_message(ConstructionCommitted {
+            transaction: unrelated, cost: Money(0), screen_position: Vec2::ZERO,
+        });
+        app.update();
+        assert!(app.world().resource::<Messages<PlayAudioCue>>().is_empty());
     }
 }
