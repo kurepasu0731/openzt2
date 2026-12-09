@@ -27,3 +27,32 @@ fn maps_evaluated_sampler_state_to_wgpu() -> Result<(), Box<dyn std::error::Erro
     assert_eq!(descriptor.anisotropy_clamp, 8);
     Ok(())
 }
+
+#[test]
+fn classic_sampler_preserves_mixed_filters_and_no_mipmap_mode() -> Result<(), Box<dyn std::error::Error>> {
+    use bevy::render::render_resource::{FilterMode, MipmapFilterMode};
+    let mut state = EvaluatedD3d9SamplerState::default();
+    for (code, value) in [(5, 1), (6, 2), (7, 0), (10, 8)] {
+        state.apply(code, value)?;
+    }
+    state.validate()?;
+    let descriptor = state.descriptor();
+    assert_eq!(descriptor.mag_filter, FilterMode::Nearest);
+    assert_eq!(descriptor.min_filter, FilterMode::Linear);
+    assert_eq!(descriptor.anisotropy_clamp, 1);
+    assert_eq!(descriptor.lod_min_clamp, 0.0);
+    assert_eq!(descriptor.lod_max_clamp, 0.0);
+    assert_eq!(descriptor.mipmap_filter, MipmapFilterMode::Nearest);
+
+    for (code, value) in [(5, 3), (6, 3), (7, 1), (10, 8)] {
+        state.apply(code, value)?;
+    }
+    state.validate()?;
+    let descriptor = state.descriptor();
+    assert_eq!(descriptor.mag_filter, FilterMode::Linear);
+    assert_eq!(descriptor.min_filter, FilterMode::Linear);
+    assert_eq!(descriptor.mipmap_filter, MipmapFilterMode::Linear);
+    assert_eq!(descriptor.anisotropy_clamp, 8);
+    assert!(descriptor.lod_max_clamp > descriptor.lod_min_clamp);
+    Ok(())
+}
