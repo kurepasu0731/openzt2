@@ -99,7 +99,11 @@ impl EvaluatedD3d9SamplerState {
         reason = "validated D3D9 sampler state is retained privately and converted only after validate()"
     )]
     pub(super) fn descriptor(&self) -> SamplerDescriptor<'static> {
-        let anisotropic = matches!(self.mag_filter | self.min_filter, 3);
+        // D3D filter values are enums, not bit flags. POINT | LINEAR
+        // must not be mistaken for ANISOTROPIC.
+        let anisotropic = (self.mag_filter == 3 || self.min_filter == 3)
+            && self.max_anisotropy > 1
+            && self.mip_filter != 0;
         SamplerDescriptor {
             label: Some("D3D9 effect sampler"),
             address_mode_u: address_mode(self.address[0]).expect("validated sampler address"),
@@ -115,12 +119,22 @@ impl EvaluatedD3d9SamplerState {
             } else {
                 filter_mode(self.min_filter).expect("validated sampler filter")
             },
-            mipmap_filter: mipmap_filter(self.mip_filter).expect("validated sampler mip filter"),
+            // wgpu requires all three filters to be linear when anisotropy
+            // is enabled. D3DTEXF_NONE disables mip selection entirely.
+            mipmap_filter: if anisotropic {
+                MipmapFilterMode::Linear
+            } else {
+                mipmap_filter(self.mip_filter).expect("validated sampler mip filter")
+            },
             lod_min_clamp: self.max_mip_level as f32,
-            lod_max_clamp: 32.0,
+            lod_max_clamp: if self.mip_filter == 0 {
+                self.max_mip_level as f32
+            } else {
+                32.0_f32.max(self.max_mip_level as f32)
+            },
             compare: None,
             anisotropy_clamp: if anisotropic {
-                self.max_anisotropy as u16
+                self.max_anisotropy.min(16) as u16
             } else {
                 1
             },
