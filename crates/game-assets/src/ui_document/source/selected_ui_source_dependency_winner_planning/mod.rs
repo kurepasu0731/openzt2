@@ -392,6 +392,13 @@ pub(super) fn plan_selected_ui_source_dependency_winners_and_image_dimensions(
         }
     }
 
+    // Base-game layouts refer to named UI cues (e.g. uiclick), not the
+    // filenames of their WAVs. Resolve the original one-clip cue declarations
+    // through the winning archive rather than guessing filenames.
+    if asset_archives.is_classic_edition() {
+        insert_classic_single_clip_ui_cues(asset_archives, &mut resolved_dependencies);
+    }
+
     let mut image_dimensions_by_selected_winner = BTreeMap::new();
     for (lookup_key, selected_winner_path) in resolved_dependencies.images.clone() {
         let selected_winner_key = AssetPath::new(&selected_winner_path).key();
@@ -472,4 +479,87 @@ fn read_selected_ui_image_dimensions(
             .ok()?
     };
     Some([image_dimensions.0, image_dimensions.1])
+}
+
+fn insert_classic_single_clip_ui_cues(
+    archives: &AssetArchives,
+    dependencies: &mut UiResolvedDependencies,
+) {
+    const CONFIG: &str = "ui/sound/config.xml";
+    let Ok(bytes) = archives.read_source(Path::new(CONFIG)) else {
+        return;
+    };
+    let Ok(document) = crate::source_document::blue_fang_source_document_parsing::parse_blue_fang_source_document(
+        AssetPath::new(CONFIG), &bytes,
+    ) else {
+        return;
+    };
+    if !document.root.name.eq_ignore_ascii_case("UISoundMgr") {
+        return;
+    }
+    for sounds in document.root.element_children().filter(|node| node.name == "sounds") {
+        for tag in sounds.element_children().filter(|node| node.name == "BFSoundtag") {
+            for factory in tag.element_children().filter(|node| node.name == "BF2DSndFactory") {
+                let Some(name) = factory.attribute("name").filter(|name| !name.is_empty()) else {
+                    continue;
+                };
+                let mut clips = factory.element_children();
+                let Some(clip) = clips.next().filter(|clip| clip.name == "snd") else {
+                    continue;
+                };
+                // The existing UI visual player owns a single, non-looped
+                // clip. Do not flatten multi-variant or looping cues into it.
+                if clips.next().is_some()
+                    || ["looping", "streamed"].iter().any(|attribute| {
+                        clip.attribute(attribute).is_some_and(|value| value != "0" && !value.eq_ignore_ascii_case("false"))
+                    })
+                {
+                    continue;
+                }
+                let Some(reference) = clip.attribute("name") else {
+                    continue;
+                };
+                let Some(path) = archives.resolve_ui_reference(Path::new(CONFIG), reference) else {
+                    continue;
+                };
+                let path = path.to_string_lossy().replace('\\', "/");
+                if !path.rsplit_once('.').is_some_and(|(_, extension)| {
+                    ["wav", "mp3", "ogg"].iter().any(|kind| extension.eq_ignore_ascii_case(kind))
+                }) {
+                    continue;
+                }
+                dependencies.audio.insert(
+                    format!("*\0{}", AssetPath::new(name).key()), path,
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod classic_ui_sound_alias_tests {
+    use super::*;
+    use crate::asset_source::{create_bevy_asset_source_for_enabled_z2f_archives, tests::TestDirectory};
+
+    #[test]
+    fn single_clip_authored_ui_cues_resolve_to_the_archive_winner() -> std::io::Result<()> {
+        let directory = TestDirectory::new()?;
+        let archive = directory.archive("entities.z2f", &[
+            ("ui/sound/config.xml", br#"<UISoundMgr><sounds>
+                <BFSoundtag><BF2DSndFactory name="uiclick"><snd name="ui/sound/ui_click_primary.wav"/></BF2DSndFactory></BFSoundtag>
+                <BFSoundtag><BF2DSndFactory name="uitab"><snd name="ui/sound/ui_checkbox_uncheck.wav"/></BF2DSndFactory></BFSoundtag>
+                <BFSoundtag><BF2DSndFactory name="loop"><snd name="ui/sound/ui_click_primary.wav" looping="1"/></BF2DSndFactory></BFSoundtag>
+                <BFSoundtag><BF2DSndFactory name="multiple"><snd name="ui/sound/ui_click_primary.wav"/><snd name="ui/sound/ui_checkbox_uncheck.wav"/></BF2DSndFactory></BFSoundtag>
+            </sounds></UISoundMgr>"#),
+            ("ui/sound/ui_click_primary.wav", b"clip"),
+            ("ui/sound/ui_checkbox_uncheck.wav", b"clip"),
+        ])?;
+        let (_, archives) = create_bevy_asset_source_for_enabled_z2f_archives(vec![archive])?;
+        let planned = plan_selected_ui_source_dependency_winners_and_image_dimensions(&[], &archives);
+        assert_eq!(planned.audio.get("*\0uiclick").map(String::as_str), Some("ui/sound/ui_click_primary.wav"));
+        assert_eq!(planned.audio.get("*\0uitab").map(String::as_str), Some("ui/sound/ui_checkbox_uncheck.wav"));
+        assert!(!planned.audio.contains_key("*\0loop"));
+        assert!(!planned.audio.contains_key("*\0multiple"));
+        Ok(())
+    }
 }
