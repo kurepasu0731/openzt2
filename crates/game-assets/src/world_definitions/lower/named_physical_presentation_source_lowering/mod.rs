@@ -98,8 +98,9 @@ pub(super) fn lower_named_physical_presentations(
 /// model, such as fires, mist, fans and flags on buildings.
 ///
 /// Presentation-controller states (signs), optional alternatives
-/// (`required="0"`) and actors (vendors, fish) are owned elsewhere, and a
-/// binder whose scene is unresolved is left out.
+/// (`required="0"`) and non-vendor actors are owned elsewhere. Required
+/// vendor actors are authored attachments; their scene comes from
+/// the resolved actor manifest. Unresolved scenes are left out.
 pub(super) fn lower_parented_named_physical_presentations(
     record: &RecordView<'_, '_>,
     scene_paths: &BTreeMap<String, String>,
@@ -143,7 +144,11 @@ pub(super) fn lower_parented_named_physical_presentations(
             !source_document_names_are_semantically_equal(
                 component.name.as_str(),
                 "BFActorComponent",
-            )
+            ) || (source_document_names_are_semantically_equal(child, "vendor")
+                && source_document_names_are_semantically_equal(node, "Link_Vendor")
+                && parenting.attribute_named_any(&["postype"]).is_some_and(|mode| {
+                    source_document_names_are_semantically_equal(mode, "use")
+                }))
         }) else {
             continue;
         };
@@ -406,6 +411,7 @@ mod tests {
                 &format!("{model}#scene"),
             );
         }
+        scenes.register_archive_resolved_actor_scene_asset_path("vendor.bfm", "vendor.nif#scene");
         let document =
             lower_resolved_world_definition_source_document_closure_to_canonical_document(
                 &[building],
@@ -448,8 +454,15 @@ mod tests {
                     true,
                     1.0,
                 ),
+                (
+                    AssetId::from_key("vendor"),
+                    AssetId::from_virtual_path("vendor.nif#scene"),
+                    Some("Link_Vendor"),
+                    true,
+                    1.0,
+                ),
             ],
-            "optional alternatives and actors are not parented presentations"
+            "required vendor actors are attached; optional alternatives remain excluded"
         );
         Ok(())
     }
