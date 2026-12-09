@@ -244,27 +244,50 @@ pub(super) fn attach_named_presentations_to_model_nodes(
     for (holder, attachment) in &pending {
         let node_name = attachment.node.trim();
         let node = AssetId::from_key(&node_name.to_ascii_lowercase());
-        let Some(node_entity) = children
-            .iter_descendants_depth_first::<Children>(attachment.owner)
-            .filter(|candidate| {
-                *candidate != holder
-                    && !parents
-                        .iter_ancestors::<ChildOf>(*candidate)
-                        .any(|ancestor| ancestor == holder)
+        let candidates = || {
+            children
+                .iter_descendants_depth_first::<Children>(attachment.owner)
+                .filter(|candidate| {
+                    *candidate != holder
+                        && !parents
+                            .iter_ancestors::<ChildOf>(*candidate)
+                            .any(|ancestor| ancestor == holder)
+                })
+        };
+        // NIF bodies also have a static prefab copy of Link_Head. The actual
+        // animated socket is exported as a named, unweighted glTF joint and
+        // can arrive after the static prefab has hydrated.
+        let head_socket = node_name.eq_ignore_ascii_case("Link_Head");
+        let animated_head = head_socket.then(|| {
+            candidates().find(|candidate| {
+                names.get(*candidate).is_ok_and(|name| {
+                    name.as_str().eq_ignore_ascii_case(node_name)
+                })
             })
-            .find(|candidate| {
+        }).flatten();
+        let node_entity = animated_head.or_else(|| {
+            candidates().find(|candidate| {
                 identifiers.get(*candidate).is_ok_and(|id| id.0 == node)
                     || names
                         .get(*candidate)
                         .is_ok_and(|name| name.as_str().eq_ignore_ascii_case(node_name))
             })
-        else {
+        });
+        let Some(node_entity) = node_entity else {
             continue;
         };
-        commands
-            .entity(holder)
-            .insert((ChildOf(node_entity), Visibility::Inherited))
-            .remove::<PendingNamedPresentationNodeAttachment>();
+        if parents.get(holder).map(ChildOf::parent).ok() != Some(node_entity) {
+            commands
+                .entity(holder)
+                .insert((ChildOf(node_entity), Visibility::Inherited));
+        }
+        // A static head socket is a provisional fallback: continue looking
+        // for its animated counterpart without spawning another head.
+        if !head_socket || animated_head.is_some() {
+            commands
+                .entity(holder)
+                .remove::<PendingNamedPresentationNodeAttachment>();
+        }
     }
 }
 
