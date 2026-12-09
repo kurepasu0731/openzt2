@@ -242,10 +242,13 @@ pub(super) fn bind_authored_placement_object(
         .and_then(|element| element.attribute_named_any(&["image"]))
         .map(id)
         .unwrap_or_default();
-    let name_key = information_button
+    let help_key = information_button
         .and_then(|button| find_descendant(button, "UIHelpInfo"))
-        .and_then(|element| element.attribute_named_any(&["ids"]))
-        .map(id)
+        .and_then(|element| element.attribute_named_any(&["ids"]));
+    let name_key = help_key.map(id).unwrap_or_default();
+    let description_key = help_key
+        .filter(|key| !key.trim().is_empty())
+        .map(|key| id(&format!("{key}_ltt")))
         .unwrap_or_default();
     // An object inherits its cost from its type family, as the sky tram pole
     // takes it from the skytower binder. A station's first economy component
@@ -542,7 +545,7 @@ pub(super) fn bind_authored_placement_object(
         view_class,
         biome_automatic_placement_class: world_object_biome_automatic_placement_class(record),
         name_key,
-        description_key: AssetId::default(),
+        description_key,
         zoopedia_subject: authored_zoopedia_subject_from_world_object_record(record)?,
         prefab,
         presentation_attachments,

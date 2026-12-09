@@ -830,9 +830,12 @@ pub(super) fn bind_authored_staff_catalogue(
         .and_then(|element| element.attribute_named_any(&["image"]))
         .map(id)
         .unwrap_or_default();
-    let name_key = find_descendant(purchase_button, "UIHelpInfo")
-        .and_then(|element| element.attribute_named_any(&["ids"]))
-        .map(id)
+    let help_key = find_descendant(purchase_button, "UIHelpInfo")
+        .and_then(|element| element.attribute_named_any(&["ids"]));
+    let name_key = help_key.map(id).unwrap_or_default();
+    let description_key = help_key
+        .filter(|key| !key.trim().is_empty())
+        .map(|key| id(&format!("{key}_ltt")))
         .unwrap_or_default();
     let economy = actor_record
         .descendant_named("ZTEconomyComponent")
@@ -1047,7 +1050,7 @@ pub(super) fn bind_authored_staff_catalogue(
         view_class: None,
         biome_automatic_placement_class: None,
         name_key,
-        description_key: AssetId::default(),
+        description_key,
         zoopedia_subject: authored_zoopedia_subject_from_world_object_record(record)?,
         prefab: AssetId::from_virtual_path(prefab),
         catalogue_preview_prefab,
@@ -1182,9 +1185,12 @@ pub(super) fn bind_authored_animal_catalogue(
         .and_then(|element| element.attribute_named_any(&["image"]))
         .map(id)
         .unwrap_or_default();
-    let name_key = find_descendant(purchase_button, "UIHelpInfo")
-        .and_then(|element| element.attribute_named_any(&["ids"]))
-        .map(id)
+    let help_key = find_descendant(purchase_button, "UIHelpInfo")
+        .and_then(|element| element.attribute_named_any(&["ids"]));
+    let name_key = help_key.map(id).unwrap_or_default();
+    let description_key = help_key
+        .filter(|key| !key.trim().is_empty())
+        .map(|key| id(&format!("{key}_ltt")))
         .unwrap_or_default();
     let price_cents = record
         .descendant_named("ZTEconomyComponent")
@@ -1285,7 +1291,7 @@ pub(super) fn bind_authored_animal_catalogue(
         view_class: None,
         biome_automatic_placement_class: None,
         name_key,
-        description_key: AssetId::default(),
+        description_key,
         zoopedia_subject: authored_zoopedia_subject_from_world_object_record(record)?,
         prefab: AssetId::from_virtual_path(prefab),
         presentation_attachments: Vec::new(),

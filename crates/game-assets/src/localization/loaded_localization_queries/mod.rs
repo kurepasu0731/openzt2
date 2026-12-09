@@ -45,10 +45,11 @@ impl<'a> LoadedLocalizationView<'a> {
     }
 
     pub fn find_plain_localized_text(&self, id: AssetId) -> Option<&'a str> {
-        self.find_localization_asset_for_entry(id)
-            .and_then(|asset| asset.localization_catalog.find_plain_localized_text(id))
-            .filter(|text| !text.is_empty())
+        let authored = self.find_localization_asset_for_entry(id)
+            .and_then(|asset| asset.localization_catalog.find_plain_localized_text(id));
+        authored.filter(|text| !text.is_empty())
             .or_else(|| self.localization_precedence_index.find_entity_short_name_fallback(self.localization_assets, id))
+            .or(authored)
     }
 
     pub fn write_localized_text_with_format_arguments(

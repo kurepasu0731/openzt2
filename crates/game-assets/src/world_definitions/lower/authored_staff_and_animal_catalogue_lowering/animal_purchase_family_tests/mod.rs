@@ -143,6 +143,10 @@ fn family_purchase_documents_publish_species_and_preserve_concrete_scene_referen
                     species.name_key,
                     AssetId::from_key("entityname:testspecies")
                 );
+                assert_eq!(
+                    species.description_key,
+                    AssetId::from_key("entityname:testspecies_ltt")
+                );
             }
         }
     }
