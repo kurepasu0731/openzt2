@@ -244,35 +244,35 @@ pub(super) fn attach_named_presentations_to_model_nodes(
     for (holder, attachment) in &pending {
         let node_name = attachment.node.trim();
         let node = AssetId::from_key(&node_name.to_ascii_lowercase());
-        let candidates = || {
-            children
-                .iter_descendants_depth_first::<Children>(attachment.owner)
-                .filter(|candidate| {
-                    *candidate != holder
-                        && !parents
-                            .iter_ancestors::<ChildOf>(*candidate)
-                            .any(|ancestor| ancestor == holder)
-                })
-        };
         // NIF bodies also have a static prefab copy of Link_Head. The actual
         // animated socket is exported as a named, unweighted glTF joint and
         // can arrive after the static prefab has hydrated.
         let head_socket = node_name.eq_ignore_ascii_case("Link_Head");
-        let animated_head = head_socket.then(|| {
-            candidates().find(|candidate| {
-                names.get(*candidate).is_ok_and(|name| {
-                    name.as_str().eq_ignore_ascii_case(node_name)
-                })
-            })
-        }).flatten();
-        let node_entity = animated_head.or_else(|| {
-            candidates().find(|candidate| {
-                identifiers.get(*candidate).is_ok_and(|id| id.0 == node)
-                    || names
-                        .get(*candidate)
-                        .is_ok_and(|name| name.as_str().eq_ignore_ascii_case(node_name))
-            })
-        });
+        let mut animated_head = None;
+        let mut fallback = None;
+        for candidate in children.iter_descendants_depth_first::<Children>(attachment.owner) {
+            if candidate == holder
+                || parents.iter_ancestors::<ChildOf>(candidate).any(|ancestor| ancestor == holder)
+            {
+                continue;
+            }
+            let named = names
+                .get(candidate)
+                .is_ok_and(|name| name.as_str().eq_ignore_ascii_case(node_name));
+            if head_socket && named {
+                animated_head = Some(candidate);
+                break;
+            }
+            if fallback.is_none()
+                && (named || identifiers.get(candidate).is_ok_and(|id| id.0 == node))
+            {
+                fallback = Some(candidate);
+                if !head_socket {
+                    break;
+                }
+            }
+        }
+        let node_entity = animated_head.or(fallback);
         let Some(node_entity) = node_entity else {
             continue;
         };
