@@ -1,0 +1,254 @@
+//! Opt-in local playtest capture. No global input hooks or network transfers.
+use std::{
+    collections::VecDeque,
+    fmt::Write as _,
+    path::{Path, PathBuf},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use bevy::{
+    prelude::*,
+    render::view::screenshot::{save_to_disk, Screenshot},
+    window::PrimaryWindow,
+};
+use openzt2_game_assets::application_lifecycle::GamePhase;
+use openzt2_interface_state::{
+    camera::{camera_control_message_types::{RestoreCameraMode, SetCameraMode},
+        camera_runtime_state_types::{CameraMode, OverheadRig, ZooCamera}},
+    information::{
+        catalogue_types::SelectedCatalogueEntry,
+        entity_selection_types::{Inspectable, SelectedEntity},
+    },
+    input::input_types::{ActionRequest, PrimaryPointerInputState},
+};
+
+const HISTORY_WINDOW: Duration = Duration::from_secs(60);
+const MAX_HISTORY: usize = 2048;
+const CATEGORIES: [(KeyCode, &str); 8] = [
+    (KeyCode::Digit1, "render"),
+    (KeyCode::Digit2, "texture-ui"),
+    (KeyCode::Digit3, "camera-controls"),
+    (KeyCode::Digit4, "first-person"),
+    (KeyCode::Digit5, "audio"),
+    (KeyCode::Digit6, "simulation"),
+    (KeyCode::Digit7, "performance"),
+    (KeyCode::F8, "other"),
+];
+
+#[derive(Resource)]
+struct Reporter {
+    directory: PathBuf,
+    started: Instant,
+    history: VecDeque<(Duration, String)>,
+    last_sample: Duration,
+    last_capture: Option<Duration>,
+    sequence: u32,
+    frames: u32,
+    frame_sum: f32,
+    frame_max: f32,
+}
+
+impl Reporter {
+    fn push(&mut self, elapsed: Duration, detail: String) {
+        self.history.push_back((elapsed, detail));
+        self.prune(elapsed);
+    }
+
+    fn prune(&mut self, elapsed: Duration) {
+        while self.history.front().is_some_and(|(at, _)| {
+            elapsed.saturating_sub(*at) > HISTORY_WINDOW || self.history.len() > MAX_HISTORY
+        }) {
+            self.history.pop_front();
+        }
+    }
+}
+
+pub(super) fn install(app: &mut App) {
+    let Some(directory) = std::env::var_os("OPENZT2_TEST_REPORT_DIR") else {
+        return;
+    };
+    let directory = PathBuf::from(directory);
+    if directory.as_os_str().is_empty() {
+        return;
+    }
+    if let Err(error) = std::fs::create_dir_all(&directory) {
+        error!("Test reporter disabled: {error}");
+        return;
+    }
+    info!("Test reporter active: Ctrl+Shift+1..7 or Ctrl+Shift+F8");
+    app.insert_resource(Reporter {
+        directory,
+        started: Instant::now(),
+        history: VecDeque::new(),
+        last_sample: Duration::ZERO,
+        last_capture: None,
+        sequence: 0,
+        frames: 0,
+        frame_sum: 0.0,
+        frame_max: 0.0,
+    })
+    .add_systems(Last, record_and_capture);
+}
+
+fn category(keys: &ButtonInput<KeyCode>) -> Option<&'static str> {
+    if !(keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight))
+        || !(keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight))
+        || keys.pressed(KeyCode::AltLeft)
+        || keys.pressed(KeyCode::AltRight)
+    {
+        return None;
+    }
+    CATEGORIES.iter().find_map(|(key, name)| keys.just_pressed(*key).then_some(*name))
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn record_and_capture(
+    mut commands: Commands,
+    mut report: ResMut<Reporter>,
+    time: Res<Time<Real>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    phase: Res<State<GamePhase>>,
+    pointer: Option<Res<PrimaryPointerInputState>>,
+    catalogue: Option<Res<SelectedCatalogueEntry>>,
+    selected: Option<Res<SelectedEntity>>,
+    inspectable: Query<&Inspectable>,
+    cameras: Query<(Entity, &GlobalTransform, Option<&CameraMode>, Option<&OverheadRig>), With<ZooCamera>>,
+    mut actions: MessageReader<ActionRequest>,
+    mut camera_requests: MessageReader<SetCameraMode>,
+    mut camera_returns: MessageReader<RestoreCameraMode>,
+) {
+    let elapsed = report.started.elapsed();
+    report.prune(elapsed);
+    let focused = windows.iter().any(|window| window.focused);
+    // Only game-defined action messages are retained, never arbitrary typed text.
+    for action in actions.read() {
+        if focused {
+            report.push(elapsed, format!("action {:?} {:?}", action.action, action.source));
+        }
+    }
+    for request in camera_requests.read() {
+        report.push(elapsed, format!("camera request {request:?}"));
+    }
+    for request in camera_returns.read() {
+        report.push(elapsed, format!("camera return {request:?}"));
+    }
+    if focused {
+        if let Some(pointer) = pointer.as_ref().filter(|pointer| pointer.available) {
+            if pointer.just_pressed || pointer.just_released || pointer.wheel_y != 0.0 {
+                report.push(elapsed, format!("pointer {:?} down={} up={} wheel={}", pointer.screen,
+                    pointer.just_pressed, pointer.just_released, pointer.wheel_y));
+            }
+        }
+    }
+    let dt = time.delta_secs();
+    report.frames = report.frames.saturating_add(1);
+    report.frame_sum += dt;
+    report.frame_max = report.frame_max.max(dt);
+    let requested = focused.then(|| category(&keys)).flatten();
+    let sample_due = elapsed.saturating_sub(report.last_sample) >= Duration::from_secs(1);
+    if !sample_due && requested.is_none() {
+        return;
+    }
+
+    let mut snapshot = format!("phase={:?}\n", phase.get());
+    if let Some(selected) = selected.as_ref() {
+        let _ = writeln!(snapshot, "selected_entity={:?}", selected.0);
+        if let Some(entity) = selected.0 {
+            if let Ok(target) = inspectable.get(entity) {
+                let _ = writeln!(snapshot, "selected_definition={:?}", target.definition);
+            }
+        }
+    }
+    if let Some(catalogue) = catalogue.as_ref() {
+        let _ = writeln!(snapshot, "selected_catalogue={:?}", catalogue.0);
+    }
+    if let Some(pointer) = pointer.as_ref().filter(|pointer| pointer.available) {
+        let _ = writeln!(snapshot, "cursor={:?}", pointer.screen);
+    }
+    for (entity, pose, mode, rig) in &cameras {
+        let _ = writeln!(snapshot, "camera={entity:?} mode={mode:?} position={:?} rotation={:?} rig={rig:?}",
+            pose.translation(), pose.rotation());
+    }
+    let fps = if report.frame_sum > 0.0 {
+        f64::from(report.frames) / f64::from(report.frame_sum)
+    } else {
+        0.0
+    };
+    let _ = writeln!(snapshot, "sample_fps={fps:.1} max_frame_ms={:.2}", report.frame_max * 1000.0);
+    if sample_due {
+        report.push(elapsed, snapshot.clone());
+        report.last_sample = elapsed;
+        report.frames = 0;
+        report.frame_sum = 0.0;
+        report.frame_max = 0.0;
+    }
+    let Some(category) = requested else { return; };
+    // One GPU readback at a time in ordinary use; repeated key presses are debounced.
+    if report.last_capture.is_some_and(|last| elapsed.saturating_sub(last) < Duration::from_secs(2)) {
+        return;
+    }
+    report.last_capture = Some(elapsed);
+    report.sequence = report.sequence.saturating_add(1);
+    let directory = report.directory.join(format!("{:04}-{category}", report.sequence));
+    let unix_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+    let mut body = format!("schema=1\ncategory={category}\nunix_ms={unix_ms}\nelapsed_ms={}\nversion={}\n\n{snapshot}\nRECENT GAME ACTIONS AND SAMPLES\n",
+        elapsed.as_millis(), env!("CARGO_PKG_VERSION"));
+    for (at, event) in &report.history {
+        let _ = writeln!(body, "[{}ms] {event}", at.as_millis());
+    }
+    if let Err(error) = write_report(&directory, &body) {
+        error!("Could not record test report: {error}");
+        return;
+    }
+    info!(category, sequence = report.sequence, "TEST_REPORT recorded; screenshot requested");
+    commands.spawn(Screenshot::primary_window()).observe(save_to_disk(directory.join("screen.png")));
+}
+
+fn write_report(directory: &Path, body: &str) -> std::io::Result<()> {
+    // Refuse to overwrite a previously recorded report.
+    std::fs::create_dir(directory)?;
+    std::fs::write(directory.join("state.txt"), body)
+}
+
+#[cfg(test)]
+mod test_reporter_tests {
+    use super::*;
+
+    #[test]
+    fn requires_modifier_chord_and_new_press() {
+        let mut keys = ButtonInput::default();
+        keys.press(KeyCode::Digit1);
+        assert_eq!(category(&keys), None);
+        keys.press(KeyCode::ControlLeft);
+        keys.press(KeyCode::ShiftRight);
+        assert_eq!(category(&keys), Some("render"));
+        keys.clear();
+        assert_eq!(category(&keys), None);
+        keys.press(KeyCode::Digit5);
+        assert_eq!(category(&keys), Some("audio"));
+        keys.press(KeyCode::AltLeft);
+        assert_eq!(category(&keys), None);
+    }
+
+    #[test]
+    fn history_is_bounded_in_time_and_count() {
+        let mut reporter = Reporter {
+            directory: PathBuf::new(),
+            started: Instant::now(),
+            history: VecDeque::new(),
+            last_sample: Duration::ZERO,
+            last_capture: None,
+            sequence: 0,
+            frames: 0,
+            frame_sum: 0.0,
+            frame_max: 0.0,
+        };
+        for _ in 0..MAX_HISTORY + 10 {
+            reporter.push(Duration::ZERO, "action".to_owned());
+        }
+        assert_eq!(reporter.history.len(), MAX_HISTORY);
+        reporter.push(Duration::from_secs(61), "new".to_owned());
+        assert_eq!(reporter.history.len(), 1);
+    }
+}
