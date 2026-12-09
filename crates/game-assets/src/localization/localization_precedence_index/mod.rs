@@ -20,6 +20,7 @@ pub struct LocalizationPrecedenceIndex {
     localization_index_is_dirty: bool,
     localization_asset_handles: Vec<Handle<LocalizationAsset>>,
     localization_entry_asset_index: BTreeMap<AssetId, Handle<LocalizationAsset>>,
+    entity_short_name_fallbacks: BTreeMap<AssetId, (AssetId, Handle<LocalizationAsset>)>,
 }
 
 impl LocalizationPrecedenceIndex {
@@ -37,6 +38,11 @@ impl LocalizationPrecedenceIndex {
         let handle = assets.add(LocalizationAsset::from_localization_catalog(catalogue));
         self.localization_entry_asset_index
             .extend(identifiers.into_iter().map(|id| (id, handle.clone())));
+        if let Some(asset) = assets.get(&handle) {
+            self.entity_short_name_fallbacks.extend(
+                entity_short_name_fallbacks(&asset.localization_catalog, &handle),
+            );
+        }
         self.localization_asset_handles.push(handle);
         self.indexed_archive_revision.get_or_insert(0);
         self.localization_index_is_dirty = false;
@@ -85,9 +91,35 @@ impl LocalizationPrecedenceIndex {
         )
     }
 
+    pub(super) fn find_entity_short_name_fallback<'a>(
+        &'a self,
+        assets: &'a Assets<LocalizationAsset>,
+        id: AssetId,
+    ) -> Option<&'a str> {
+        let (short_id, handle) = self.entity_short_name_fallbacks.get(&id)?;
+        assets.get(handle)?.localization_catalog.find_plain_localized_text(*short_id)
+    }
+
     pub(super) fn localization_asset_handles(&self) -> &[Handle<LocalizationAsset>] {
         &self.localization_asset_handles
     }
+}
+
+// Original UIHelpInfo ids are base keys; some objects provide only the
+// _stt and _ltt variants. Index the short text as a fallback, never as a
+// replacement for an explicitly authored base key.
+fn entity_short_name_fallbacks<'a>(
+    catalog: &'a openzt2_game_data::localization::LocalizationCatalog,
+    handle: &'a Handle<LocalizationAsset>,
+) -> impl Iterator<Item = (AssetId, (AssetId, Handle<LocalizationAsset>))> + 'a {
+    catalog.localization_entries.iter().filter_map(move |entry| {
+        let key = entry.authored_localization_key.to_ascii_lowercase();
+        let base = key.strip_suffix("_stt")?;
+        if !base.starts_with("entityname:") || entry.plain_localized_text.trim().is_empty() {
+            return None;
+        }
+        Some((AssetId::from_key(base), (entry.localization_entry_identifier, handle.clone())))
+    })
 }
 
 pub(super) fn load_english_localization_assets_after_archive_revision(
@@ -139,6 +171,7 @@ pub(super) fn load_english_localization_assets_after_archive_revision(
     localization_precedence_index
         .localization_entry_asset_index
         .clear();
+    localization_precedence_index.entity_short_name_fallbacks.clear();
     localization_precedence_index.localization_index_is_dirty = true;
     localization_precedence_index.indexed_archive_revision = Some(archive_revision);
 }
@@ -180,6 +213,12 @@ pub(super) fn index_loaded_localization_entries_after_asset_events(
                 .map(move |entry| (entry.localization_entry_identifier, handle.clone()))
         })
         .collect();
+    localization_precedence_index.entity_short_name_fallbacks = localization_precedence_index
+        .localization_asset_handles
+        .iter()
+        .filter_map(|handle| localization_assets.get(handle).map(|asset| (handle, asset)))
+        .flat_map(|(handle, asset)| entity_short_name_fallbacks(&asset.localization_catalog, handle))
+        .collect();
     localization_precedence_index.localization_index_is_dirty = false;
 }
 
@@ -204,9 +243,9 @@ mod tests {
         let directory = TestDirectory::new()?;
         let archive = directory.archive("entities.z2f", &[
             ("lang/1033/ui.xml", br#"<ZT2Strings><LOC_STRING _locID="mainmenu:profile_default">Default</LOC_STRING><LOC_STRING _locID="test:fallback">Fallback</LOC_STRING></ZT2Strings>"#),
-            ("lang/1041/ui.xml", r#"<ZT2Strings><LOC_STRING _locID="mainmenu:profile_default">プレイヤー</LOC_STRING></ZT2Strings>"#.as_bytes()),
+            ("lang/1041/ui.xml", r#"<ZT2Strings><LOC_STRING _locID="mainmenu:profile_default">プレイヤー</LOC_STRING><LOC_STRING _locID="entityname:test_atm_stt">ATM</LOC_STRING><LOC_STRING _locID="entityname:test_tree">樹木</LOC_STRING><LOC_STRING _locID="entityname:test_tree_stt">短い名前</LOC_STRING></ZT2Strings>"#.as_bytes()),
             ("lang/1041/readme.txt", b"Not a localization catalogue"),
-            ("lang/1041/calendar.xml", r#"<ZT2Strings><LOC_STRING _locID="locale:month_year">yy年MMM</LOC_STRING></ZT2Strings>"#.as_bytes()),
+            ("lang/1041/calendar.xml", r#"<ZT2Strings><LOC_STRING _locID="locale:month_year">y'年目'MMM'月'</LOC_STRING></ZT2Strings>"#.as_bytes()),
             ("lang/1041/months.xml", r#"<ZT2Strings><LOC_STRING _locID="locale:january">1月</LOC_STRING></ZT2Strings>"#.as_bytes()),
         ])?;
         let loose = archive.parent().unwrap().join("lang").join("1041");
@@ -234,9 +273,11 @@ mod tests {
                 assert_eq!(view.find_plain_localized_text(AssetId::from_key("mainmenu:profile_default")), Some("プレイヤー"));
                 assert_eq!(view.find_plain_localized_text(AssetId::from_key("test:fallback")), Some("Fallback"));
                 assert_eq!(view.active_locale_identifier(), Some("ja-JP"));
+                assert_eq!(view.find_plain_localized_text(AssetId::from_key("entityname:test_atm")), Some("ATM"));
+                assert_eq!(view.find_plain_localized_text(AssetId::from_key("entityname:test_tree")), Some("樹木"));
                 let mut date = String::new();
                 view.write_localized_month_and_year(1, 7, &mut date).unwrap();
-                assert_eq!(date, "07年1月");
+                assert_eq!(date, "07年目1月");
                 assert_eq!(view.find_plain_localized_text(AssetId::from_key("test:loose")), Some("動物園"));
                 assert_eq!(index.localization_asset_handles().len(), 5);
                 return Ok(());

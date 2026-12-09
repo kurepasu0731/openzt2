@@ -60,9 +60,18 @@ impl BlueFangLocalizationCatalogLowering {
                             .eq_ignore_ascii_case("locale:month_year")
                     })
                     .map_or_else(Vec::new, |localization_entry| {
-                        tokenize_blue_fang_localization_date_format(
-                            &localization_entry.plain_localized_text,
-                        )
+                        let format = localization_entry.plain_localized_text.as_str();
+                        // Japanese classic locale_strings.xml already includes 月
+                        // in all month abbreviations. Its shipped format adds it
+                        // a second time. Normalize just this known format.
+                        let format = if locale_identifier == "ja-JP"
+                            && format == "y'年目'MMM'月'"
+                        {
+                            "y'年目'MMM"
+                        } else {
+                            format
+                        };
+                        tokenize_blue_fang_localization_date_format(format)
                     });
                 let localization_catalog = LocalizationCatalog {
                     locale_identifier: locale_identifier.clone(),
