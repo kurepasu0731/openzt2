@@ -255,6 +255,21 @@ fn visit_netimmerse_scene_block(
             },
         ),
         NetImmerseNifBlockPayload::NiLODNode(node) => {
+            // Log the actual decoded foliage distances once per model LOD
+            // group, not each rendered frame. Compare these with the
+            // original BFSimpleLODComponent switch/minSwitch declarations.
+            if document.source_path.to_ascii_lowercase().replace('\\', "/").contains("/foliage/") {
+                let ranges: Vec<_> = node.lod_levels.iter()
+                    .map(|range| (range.near_extent, range.far_extent))
+                    .collect();
+                bevy::log::info!(
+                    model = %document.source_path,
+                    block = block.index,
+                    ?ranges,
+                    child_count = node.switch_node.node.child_refs.len(),
+                    "decoded foliage model LOD distances"
+                );
+            }
             let center_m = node
                 .lod_center
                 .map(convert_source_z_up_vector_to_bevy_y_up_coordinates)

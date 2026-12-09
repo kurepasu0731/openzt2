@@ -156,7 +156,7 @@ pub(crate) fn project_catalogue_entries_to_authored_type_list_rows(
         }
         let icon = AssetId(entry.icon.0);
         let texture = definitions.texture_image(icon);
-        let binding_changed = bound.is_none_or(|bound| bound.definition != entry.definition);
+        let binding_changed = bound.is_none_or(|bound| bound.definition != AssetId(entry.definition.0));
         let mut visual_targets = 0usize;
         let has_root_image = image.is_some();
         if let Some(handle) = texture.as_ref() {

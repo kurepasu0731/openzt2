@@ -130,3 +130,14 @@ The owner has authorized resuming builds for the upcoming hands-on test. Freeze 
 ## CI repair checkpoint
 
 Run 48080657069 reached Rust compilation but failed with E0282 in the saved-world catalogue reader. The byte text wrapper already dereferences to a byte slice; remove the ambiguous AsRef conversion (adb4a2c). Restart the classic fast Windows validation. No runtime claim until it passes.
+
+## Hands-on gameplay checkpoint — HUD restored; incomplete catalogue and audio
+
+Owner confirmed HUD rendering after dbd8bb9. Latest runtime log (test 5) shows the world and catalogue placement previews operating, and owner reports audible ambience but missing effects. Screenshot shows empty catalogue icon region, missing names and duplicated Japanese month suffix. Owner additionally reports trees switching to detailed LOD too close to the camera.
+
+- 1d37075: normalize the exact shipped Japanese month/year format whose month abbreviation already contains 月; resolve absent entityname base keys via authored _stt variants, preserving exact keys. Regression uses Japanese calendar and separate month source documents. Original ATM binder references entityname:atm, whereas Japanese strings provide entityname:atm_df, entityname:atm_stt and entityname:atm_ltt.
+- c5f796e: resolve classic UI single-clip sound names using ui/sound/config.xml and selected archives. Original uiclick -> ui_click_primary.wav, uitab -> ui_checkbox_uncheck.wav; both clip paths exist in provided inventory. Existing UI visual player uses direct clips, so per-cue gain, multi-variant/looped playback and placement cue paths are not certified by this change.
+- 13a34b6: hydrate authored catalogue visual layers using the authored crop and stretch destination; supply missing absolute-fill nodes and diagnose unbound textures/visuals. Original adopt template uses 57x48 source rectangles in a four-state texture. This is a targeted rendering fix; runtime icon restoration remains to be tested.
+- d32f719: preserve entity UIHelpInfo long-tooltip keys and verify species offer lowering. No claim that all description panel bindings exist.
+- LOD: original foliage XML includes AcaciaCaffra switch="0 12 24 60", Birch switch="0 20 60" minSwitch="0 0 60", Maple switch="0 15 25 60". Current projection uses embedded NIF near/far ranges, camera depth, transform scale and fixed quality factors. Original world/lodScales.xml has 22 threshold rows; exact runtime FPS/detail semantics are not established. Log decoded foliage ranges to compare against authored switch values; do not arbitrarily retune LOD distances yet. The uploaded analysis ZIP contains XML and path inventory, not NIF binaries.
+- Next verify catalogue icons/names, button clicks, placement sound, Japanese date and foliage range diagnostics on Windows. Remaining layout and LOD policy work depends on runtime results. Register new regression filters and trigger one fast Windows build.
