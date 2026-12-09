@@ -45,34 +45,39 @@ pub(super) fn lower_netimmerse_native_material(
         NetImmerseNifBlockPayload::NiTexturingProperty(value) => Some(value),
         _ => None,
     });
-    // Missing optional textures leave their stages unbound.
-    let mut lower_texture_slot = |slot: Option<&super::super::netimmerse_nif_source::render_property_and_texture_source_types::NetImmerseTextureSlot>| {
-        slot.and_then(|slot| {
-            document
-                .block(slot.source_ref)
-                .and_then(|block| match &block.payload {
-                    NetImmerseNifBlockPayload::NiSourceTexture(value) => {
-                        value.file_name.as_deref()
-                    }
-                    _ => None,
-                })
-                .and_then(&mut *resolve_texture)
-                .map(|path| NativeTextureSource {
-                    asset_path: path.replace('\\', "/"),
-                    uv_set: slot.uv_set,
-                    clamp_mode: slot.clamp_mode,
-                    filter_mode: slot.filter_mode,
-                })
+    // Missing optional textures leave their stages unbound, but retain the
+    // original source name in the log so a white surface can be diagnosed.
+    let mut lower_texture_slot = |role: &str, slot: Option<&super::super::netimmerse_nif_source::render_property_and_texture_source_types::NetImmerseTextureSlot>| {
+        let slot = slot?;
+        let reference = document
+            .block(slot.source_ref)
+            .and_then(|block| match &block.payload {
+                NetImmerseNifBlockPayload::NiSourceTexture(value) => value.file_name.as_deref(),
+                _ => None,
+            });
+        let path = reference.and_then(&mut *resolve_texture);
+        if path.is_none() {
+            bevy::log::debug!(
+                model = %document.source_path,
+                geometry_block,
+                role,
+                source_ref = slot.source_ref,
+                texture = ?reference,
+                "NIF texture slot has no resolved external image"
+            );
+        }
+        path.map(|path| NativeTextureSource {
+            asset_path: path.replace('\\', "/"),
+            uv_set: slot.uv_set,
+            clamp_mode: slot.clamp_mode,
+            filter_mode: slot.filter_mode,
         })
     };
-    let base_texture = lower_texture_slot(texturing.and_then(|value| value.base_texture.as_ref()));
-    let detail_texture =
-        lower_texture_slot(texturing.and_then(|value| value.detail_texture.as_ref()));
-    let glow_texture = lower_texture_slot(texturing.and_then(|value| value.glow_texture.as_ref()));
-    let gloss_texture =
-        lower_texture_slot(texturing.and_then(|value| value.gloss_texture.as_ref()));
-    let decal_0_texture =
-        lower_texture_slot(texturing.and_then(|value| value.decal_0_texture.as_ref()));
+    let base_texture = lower_texture_slot("base", texturing.and_then(|value| value.base_texture.as_ref()));
+    let detail_texture = lower_texture_slot("detail", texturing.and_then(|value| value.detail_texture.as_ref()));
+    let glow_texture = lower_texture_slot("glow", texturing.and_then(|value| value.glow_texture.as_ref()));
+    let gloss_texture = lower_texture_slot("gloss", texturing.and_then(|value| value.gloss_texture.as_ref()));
+    let decal_0_texture = lower_texture_slot("decal0", texturing.and_then(|value| value.decal_0_texture.as_ref()));
     let texture_effect = lower_inherited_texture_effect(document, geometry_block, resolve_texture)?;
     let alpha = properties.iter().find_map(|block| match &block.payload {
         NetImmerseNifBlockPayload::NiAlphaProperty(value) => Some(value),
