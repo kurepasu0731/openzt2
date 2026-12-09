@@ -7,6 +7,7 @@ mod missing_game_content_screen;
 mod mod_audit;
 mod openzt2_game_plugin_group;
 mod render_scheduling;
+mod test_reporter;
 
 use bevy::{
     asset::{io::AssetSourceId, AssetApp, AssetPlugin},
@@ -71,6 +72,7 @@ fn run_game_application(launch_configuration: GameLaunchConfiguration) -> std::i
         .add_plugins(OpenZt2AssetLoadingPluginGroup)
         .add_plugins(OpenZt2GamePluginGroup);
     add_developer_diagnostics_when_enabled(&mut game_application);
+    test_reporter::install(&mut game_application);
     #[cfg(feature = "mod-audit")]
     mod_audit::install(&mut game_application);
     execute_short_main_world_systems_without_per_system_task_dispatch(&mut game_application);
