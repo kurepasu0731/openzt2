@@ -122,6 +122,12 @@ pub(super) fn prepare_pending_effect_instances_from_loaded_authored_assets(
         &pending_effect_instances
     {
         let Some(effect_asset) = effect_assets.get(&pending_effect_instance.effect_asset) else {
+            // A terminal asset failure cannot become a prepared instance. Reclaim
+            // the request rather than retaining an invisible entity indefinitely.
+            if matches!(asset_server.get_load_state(pending_effect_instance.effect_asset.id()),
+                Some(bevy::asset::LoadState::Failed(_))) {
+                commands.entity(effect_entity).despawn();
+            }
             continue;
         };
         let all_emitter_ids = collect_all_effect_emitter_ids(&effect_asset.particle_document);
