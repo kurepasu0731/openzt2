@@ -24,6 +24,18 @@ pub fn create_material_asset_from_evaluated_d3d9_effect(
     >,
     reflection_projections: &[(usize, usize, [f32; 16])],
 ) -> io::Result<MaterialAsset> {
+    // Native NIF textures must use the same compatible image loader as
+    // authored Blue Fang materials, including legacy DDS formats. Keep both
+    // the effect pass and the exposed texture binding on the same asset path.
+    let texture_asset_paths = texture_asset_paths
+        .into_iter()
+        .map(|(parameter, path)| {
+            (
+                parameter,
+                crate::texture::source_image_asset_path_selection::select_bevy_image_asset_path_for_blue_fang_source_image(&path),
+            )
+        })
+        .collect::<Vec<_>>();
     let parameters = texture_asset_paths
         .iter()
         .map(
