@@ -47,7 +47,8 @@ impl Plugin for AudioPlugin {
         app.insert_resource(bevy::audio::DefaultSpatialScale(
             bevy::audio::SpatialScale::new(1.0 / 30.0),
         ));
-        app.add_message::<PlayAudioCue>()
+        app.add_message::<openzt2_zoo_state::construction::construction_transaction_types::ConstructionCommitted>()
+            .add_message::<PlayAudioCue>()
             .add_message::<PlayPositionedAudioCue>()
             .add_message::<PlayAudioClip>()
             .add_message::<StopAudioCue>()
@@ -114,7 +115,7 @@ mod classic_placement_sound_tests {
     use openzt2_zoo_state::{
         construction::construction_transaction_types::ConstructionCommitted,
         economy::money_types::Money,
-            };
+    };
 
     #[test]
     fn unrelated_construction_does_not_emit_object_placement_sound() {
@@ -129,5 +130,24 @@ mod classic_placement_sound_tests {
         });
         app.update();
         assert!(app.world().resource::<Messages<PlayAudioCue>>().is_empty());
+        use openzt2_zoo_state::placement::placement_transaction_types::{
+            PreparedObjectPlacementEdit, PreparedObjectPlacementMutation, PreparedObjectPlacementEditMutationKind,
+        };
+        let placement = app.world_mut().spawn(PreparedObjectPlacementEdit {
+            mutations: vec![PreparedObjectPlacementMutation {
+                entity: openzt2_world_state::world_spawn::persistent_id_types::PersistentId(1),
+                definition: openzt2_game_data::AssetId::default(),
+                transform: Transform::IDENTITY, cells: Box::new([]), previous_transform: None,
+                previous_cells: Box::new([]), mutation: PreparedObjectPlacementEditMutationKind::Create,
+                applied_entity: None, preview: None, prefab: Handle::default(),
+            }].into_boxed_slice(),
+        }).id();
+        for _ in 0..2 {
+            app.world_mut().write_message(ConstructionCommitted {
+                transaction: placement, cost: Money(0), screen_position: Vec2::ZERO,
+            });
+        }
+        app.update();
+        assert_eq!(app.world().resource::<Messages<PlayAudioCue>>().len(), 1);
     }
 }

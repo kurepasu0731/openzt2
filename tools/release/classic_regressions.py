@@ -21,6 +21,7 @@ FILTERS = {
         "classic_gameplay_cursor_tests",
         "classic_ui_sound_alias_tests",
         "classic_purchase_row_template_tests",
+        "classic_foliage_lod_switch_tests",
         "classic_type_list_lowers_to_available_adopt_row_document",
         "animal_purchase_family_tests",
         "classic_cursor_string_type_lowers_to_existing_cursor_action",
@@ -49,6 +50,9 @@ FILTERS = {
         "classic_localized_format_tests",
         "japanese_classic_catalogue_overrides_english_and_preserves_fallback",
         "malformed_catalogue_does_not_hide_valid_localisation",
+    ),
+    "openzt2_audio": (
+        "classic_placement_sound_tests",
     ),
     "openzt2_animals": (
         "classic_offer_visibility_tests",

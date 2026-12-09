@@ -68,7 +68,7 @@ impl AssetLoader for NativeModelAssetLoader {
             .path()
             .to_string_lossy()
             .into_owned();
-        let lowered_native_model =
+        let mut lowered_native_model =
             if is_gltf_model_asset_path(native_model_load_context.path().path()) {
                 if let Some(replacement) = self
                     .archives
@@ -128,6 +128,11 @@ impl AssetLoader for NativeModelAssetLoader {
                     (Err(error), None) => return Err(io::Error::other(error)),
                 }
             };
+        apply_classic_foliage_lod_switches(
+            &self.archives,
+            &native_model_asset_path,
+            &mut lowered_native_model.scene_prefab_document,
+        );
         let loaded_gltf = GltfLoader::load_gltf(
             &self.bevy_gltf_loader,
             &lowered_native_model.glb,
@@ -204,5 +209,130 @@ impl Plugin for NativeModelAssetPlugin {
     fn finish(&self, application: &mut App) {
         let native_model_asset_loader = NativeModelAssetLoader::from_world(application.world_mut());
         application.register_asset_loader(native_model_asset_loader);
+    }
+}
+
+
+// The classic foliage binder can author nominal switch distances separately
+// from the embedded NiLODNode. Only replace a complete, unambiguous group;
+// preserve NIF defaults for missing, mismatched, or malformed definitions.
+fn apply_classic_foliage_lod_switches(
+    archives: &AssetArchives,
+    model: &str,
+    scene: &mut openzt2_game_data::scene_prefab::ScenePrefabDocument,
+) {
+    use crate::source_document::{
+        blue_fang_source_document_parsing::parse_blue_fang_source_document,
+        path::AssetPath,
+    };
+    use std::path::Path;
+    if !archives.is_classic_edition() {
+        return;
+    }
+    let model_key = AssetPath::new(model).key();
+    if !model_key.starts_with("entities/objects/foliage/") || !model_key.ends_with(".nif") {
+        return;
+    }
+    let Some(stem) = Path::new(&model_key).file_stem().and_then(|stem| stem.to_str()) else {
+        return;
+    };
+    let binder = format!("entities/objects/foliage/ai/{stem}.xml");
+    let Ok(bytes) = archives.read_source(Path::new(&binder)) else {
+        return;
+    };
+    let Ok(document) = parse_blue_fang_source_document(AssetPath::new(&binder), &bytes) else {
+        return;
+    };
+    let mut switches = Vec::new();
+    collect_foliage_switches(&document.root, &model_key, &mut switches);
+    let [thresholds] = switches.as_slice() else {
+        return;
+    };
+    let mut lods = scene.entities.iter_mut().flat_map(|entity| entity.lods.iter_mut()).collect::<Vec<_>>();
+    if apply_nominal_foliage_switches(&mut lods, thresholds) {
+        bevy::log::debug!(model = %model, ?thresholds, "applied authored classic foliage LOD switch distances");
+    }
+}
+
+fn collect_foliage_switches(
+    node: &crate::source_document::ordered_source_document_types::OrderedSourceDocumentNode,
+    model: &str,
+    output: &mut Vec<Vec<f32>>,
+) {
+    use crate::source_document::path::AssetPath;
+    if node.name.eq_ignore_ascii_case("BFSimpleLODComponent")
+        && node.attribute("modelfile").is_some_and(|path| AssetPath::new(path).key() == model)
+    {
+        if let Some(value) = node.attribute("switch") {
+            if let Ok(thresholds) = value.split_whitespace().map(str::parse::<f32>).collect::<Result<Vec<_>, _>>() {
+                output.push(thresholds);
+            }
+        }
+    }
+    for child in node.element_children() {
+        collect_foliage_switches(child, model, output);
+    }
+}
+
+fn apply_nominal_foliage_switches(
+    lods: &mut [&mut openzt2_game_data::scene_prefab::PrefabLod],
+    thresholds: &[f32],
+) -> bool {
+    if lods.len() < 2 || lods.len() != thresholds.len() || thresholds.first() != Some(&0.0)
+        || thresholds.iter().any(|value| !value.is_finite() || *value < 0.0)
+        || thresholds.windows(2).any(|pair| pair[0] >= pair[1])
+    {
+        return false;
+    }
+    lods.sort_by_key(|lod| lod.ordinal);
+    let group = lods[0].group_entity;
+    if lods.iter().enumerate().any(|(index, lod)| {
+        lod.group_entity != group || usize::from(lod.ordinal) != index || lod.active_without_range
+    }) {
+        return false;
+    }
+    let last_far = lods.last().unwrap().far_m;
+    if last_far <= *thresholds.last().unwrap() || !last_far.is_finite() {
+        return false;
+    }
+    for (index, lod) in lods.iter_mut().enumerate() {
+        lod.near_m = thresholds[index];
+        lod.far_m = thresholds.get(index + 1).copied().unwrap_or(last_far);
+    }
+    true
+}
+
+#[cfg(test)]
+mod classic_foliage_lod_switch_tests {
+    use super::*;
+    use openzt2_game_data::scene_prefab::PrefabLod;
+
+    #[test]
+    fn matching_nominal_switches_extend_detail_and_keep_final_distance() {
+        let mut lods = [(0.0, 5.0), (5.0, 10.0), (10.0, 13.0), (13.0, 999999.0)]
+            .into_iter().enumerate().map(|(index, (near_m, far_m))| PrefabLod {
+                group_entity: 1, ordinal: index as u16, center_m: [0.0; 3],
+                near_m, far_m, active_without_range: false,
+            }).collect::<Vec<_>>();
+        let original = lods.clone();
+        for invalid in [&[0.0, 12.0][..], &[0.0, 12.0, 12.0, 60.0], &[0.0, 12.0, f32::NAN, 60.0]] {
+            assert!(!apply_nominal_foliage_switches(&mut lods.iter_mut().collect::<Vec<_>>(), invalid));
+            assert_eq!(lods, original);
+        }
+        assert!(apply_nominal_foliage_switches(&mut lods.iter_mut().collect::<Vec<_>>(), &[0.0, 12.0, 24.0, 60.0]));
+        assert_eq!(lods.iter().map(|lod| (lod.near_m, lod.far_m)).collect::<Vec<_>>(),
+            vec![(0.0, 12.0), (12.0, 24.0), (24.0, 60.0), (60.0, 999999.0)]);
+    }
+
+    #[test]
+    fn switch_collection_matches_only_the_declared_model() {
+        use crate::source_document::{blue_fang_source_document_parsing::parse_blue_fang_source_document, path::AssetPath};
+        let document = parse_blue_fang_source_document(
+            AssetPath::new("entities/objects/foliage/ai/test.xml"),
+            br#"<root><BFSimpleLODComponent modelfile="entities\objects\foliage\Test\test.nif" switch="0 12 24 60"/><BFSimpleLODComponent modelfile="other.nif" switch="0 1"/></root>"#,
+        ).unwrap();
+        let mut output = Vec::new();
+        collect_foliage_switches(&document.root, "entities/objects/foliage/test/test.nif", &mut output);
+        assert_eq!(output, vec![vec![0.0, 12.0, 24.0, 60.0]]);
     }
 }
