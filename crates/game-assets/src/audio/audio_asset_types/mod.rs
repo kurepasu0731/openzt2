@@ -56,6 +56,8 @@ pub struct AudioAssets {
     pub(super) dirty: bool,
     pub(super) handles: Vec<Handle<AudioAsset>>,
     pub(super) cues: BTreeMap<AssetId, Handle<AudioAsset>>,
+    // Synthesized only for missing classic cues; authored assets always win.
+    pub(super) classic_fallback: Option<AudioAsset>,
     pub(super) stages: BTreeMap<AssetId, Handle<AudioAsset>>,
     pub(super) soundscapes: BTreeMap<AssetId, (Handle<AudioAsset>, usize)>,
     pub(super) allowed_entities: BTreeMap<AssetId, Handle<AudioAsset>>,
@@ -94,7 +96,10 @@ impl ResolvedAudioCue<'_> {
 
 impl<'a> AudioView<'a> {
     pub fn cue(self, id: AssetId) -> Option<ResolvedAudioCue<'a>> {
-        let asset = self.assets.get(self.index.cues.get(&id)?)?;
+        let asset = match self.index.cues.get(&id) {
+            Some(handle) => self.assets.get(handle)?,
+            None => self.index.classic_fallback.as_ref()?,
+        };
         asset
             .document
             .cues
