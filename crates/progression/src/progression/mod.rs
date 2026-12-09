@@ -127,12 +127,15 @@ impl Plugin for ProgressionPlugin {
             .add_systems(
                 Update,
                 (
-                    research_ui_presentation::project_selected_catalogue_research_panels
-                        .in_set(openzt2_interface_state::ui::UiSet::DomainProjection),
-                    research_ui_presentation::project_selected_catalogue_research_progress
-                        .in_set(openzt2_interface_state::ui::UiSet::DomainProjection),
-                    progression_text_projection::project_progression_facts_into_authored_ui_text,
+                    research_ui_presentation::project_selected_catalogue_research_panels,
+                    research_ui_presentation::project_selected_catalogue_research_progress,
                 )
+                    .in_set(openzt2_interface_state::ui::UiSet::DomainProjection)
+                    .run_if(in_state(GamePhase::InGame)),
+            )
+            .add_systems(
+                Update,
+                progression_text_projection::project_progression_facts_into_authored_ui_text
                     .in_set(GameSet::Ui)
                     .run_if(in_state(GamePhase::InGame)),
             )
