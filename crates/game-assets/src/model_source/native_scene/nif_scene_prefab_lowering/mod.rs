@@ -169,8 +169,16 @@ fn visit_netimmerse_scene_block(
             );
         }
     }
+    // Render bounds must describe the same skin selected by the geometry
+    // lowerer. An authored bone LOD can replace or disable the base skin.
     if let Some(instance) = geometry
-        .and_then(|geometry| document.block(geometry.skin_instance_ref))
+        .and_then(|geometry| {
+            selected_bone_level_of_detail.selected_shape_skin_instance(
+                block_ref,
+                geometry.skin_instance_ref,
+            )
+        })
+        .and_then(|reference| document.block(reference))
         .and_then(|block| match &block.payload {
             NetImmerseNifBlockPayload::NiSkinInstance(instance) => Some(instance),
             _ => None,
