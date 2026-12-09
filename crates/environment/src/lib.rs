@@ -88,7 +88,6 @@ impl Plugin for EnvironmentPlugin {
                 )
                     .chain()
                     .in_set(openzt2_world_state::application_schedule::WaterPresentationSet::Environment)
-                    .in_set(GameSet::Presentation)
                     .run_if(in_state(GamePhase::InGame)),
             )
             .add_systems(
