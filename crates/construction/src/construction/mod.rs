@@ -129,12 +129,15 @@ impl Plugin for ConstructionPlugin {
                 Update,
                 (
                     crate::construction::construction_tool_and_action_routing::cancel_preview.in_set(openzt2_zoo_state::construction::ConstructionPreviewCancellationSet),
-                    crate::construction::construction_edit_history_control_projection::project_construction_undo_availability
-                        .in_set(openzt2_interface_state::ui::UiSet::DomainProjection),
                     crate::construction::selected_biome_ui_projection::project_biome_panel_visibility,
                     crate::construction::selected_biome_ui_projection::project_selected_biome_name,
                 )
                     .in_set(GameSet::Ui),
+            )
+            .add_systems(
+                Update,
+                crate::construction::construction_edit_history_control_projection::project_construction_undo_availability
+                    .in_set(openzt2_interface_state::ui::UiSet::DomainProjection),
             )
             .add_systems(
                 Update,
