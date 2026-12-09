@@ -79,12 +79,16 @@ impl Plugin for EconomyPlugin {
             )
             .add_systems(
                 Update,
+                guest_admission_ui::project_zoo_admissions_state_into_authored_toggle_selection
+                    .in_set(openzt2_interface_state::ui::UiSet::DomainProjection)
+                    .after(guest_admission_ui::apply_zoo_admission_policy_changes_from_authored_ui_actions)
+                    .run_if(in_state(GamePhase::InGame)),
+            )
+            .add_systems(
+                Update,
                 (
                     zoo_cash_ui::project_zoo_cash_balance_into_authored_ui_text,
                     guest_admission_ui::project_zoo_admission_price_into_authored_ui_text,
-                    guest_admission_ui::project_zoo_admissions_state_into_authored_toggle_selection
-                        .in_set(openzt2_interface_state::ui::UiSet::DomainProjection)
-                        .after(guest_admission_ui::apply_zoo_admission_policy_changes_from_authored_ui_actions),
                     guest_admission_ui::project_zoo_admissions_status_into_authored_ui_text
                         .after(guest_admission_ui::apply_zoo_admission_policy_changes_from_authored_ui_actions)
                         .after(openzt2_interface_state::ui::UiSet::Commands),
