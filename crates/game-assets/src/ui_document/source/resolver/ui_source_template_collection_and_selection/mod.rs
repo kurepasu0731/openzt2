@@ -114,8 +114,12 @@ pub(super) fn collect_reusable_ui_list_row_template_names(
                 reusable_row_template_names.extend(list.row_template.iter().cloned());
             }
             SourceUiWidgetData::TypeList(_) => {
+                // The base game uses adopt.xml for the native purchase
+                // button. Later expansions ship a separate purchaseicon.
                 if all_named_templates.contains_key("purchaseicon") {
                     reusable_row_template_names.insert("purchaseicon".to_owned());
+                } else if all_named_templates.contains_key("adopt") {
+                    reusable_row_template_names.insert("adopt".to_owned());
                 }
             }
             SourceUiWidgetData::ToggleSet { .. }
@@ -159,4 +163,26 @@ pub(super) fn add_reusable_ui_list_row_templates_to_selected_template_set(
                 selected_templates.insert(template_name.clone(), template.clone());
             }
         });
+}
+
+#[cfg(test)]
+mod classic_purchase_row_template_tests {
+    use super::*;
+    use crate::source_document::{blue_fang_source_document_parsing::parse_blue_fang_source_document, path::AssetPath};
+
+    #[test]
+    fn native_type_list_collects_base_game_adopt_row_and_prefers_expansion_purchaseicon() {
+        let parse = |path: &str, source: &[u8]| {
+            SourceUiDocument::parse(&parse_blue_fang_source_document(AssetPath::new(path), source).unwrap())
+        };
+        let list = parse("ui/layout/shell.xml", br#"<ZTUITypeList name="Fence Typelist" kind="fence" rows="2"/>"#);
+        let adopt = parse("ui/template/adopt.xml", br#"<UIButton templateName="adopt" name="icon"><UIRegion w="57" h="48"/></UIButton>"#);
+        let documents = BTreeMap::from([("ui/layout/shell.xml".to_owned(), list)]);
+        let mut templates = BTreeMap::new();
+        collect_named_ui_source_templates(&adopt.root, &mut templates).unwrap();
+        assert_eq!(collect_reusable_ui_list_row_template_names(&documents, &templates), BTreeSet::from(["adopt".to_owned()]));
+        let purchase = parse("ui/template/purchaseicon.xml", br#"<UIButton templateName="purchaseicon" name="icon"><UIRegion w="57" h="48"/></UIButton>"#);
+        collect_named_ui_source_templates(&purchase.root, &mut templates).unwrap();
+        assert_eq!(collect_reusable_ui_list_row_template_names(&documents, &templates), BTreeSet::from(["purchaseicon".to_owned()]));
+    }
 }

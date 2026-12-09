@@ -181,7 +181,13 @@ pub(super) fn lower_source_ui_widget_to_canonical_widget_record(
                 grid: grid_record(&list.grid),
                 included_kinds,
                 excluded_kinds,
-                row_document: AssetId::from_virtual_path(&list_row_document_path("purchaseicon")),
+                row_document: AssetId::from_virtual_path(&list_row_document_path(
+                    if !input.templates.contains_key("purchaseicon") && input.templates.contains_key("adopt") {
+                        "adopt"
+                    } else {
+                        "purchaseicon"
+                    },
+                )),
                 filters,
             }
         }
@@ -452,6 +458,36 @@ mod research_overlay_dependency_tests {
     use crate::source_document::ui::parser::SourceUiDocument;
     use crate::ui_document::source::lower::authored_ui_document_lowering::lower_ui_document;
     use openzt2_game_data::ui_document::document::UiDependencyKind;
+
+    #[test]
+    fn classic_type_list_lowers_to_available_adopt_row_document() {
+        let parsed = parse_blue_fang_source_document(
+            AssetPath::new("ui/layout/shell.xml"),
+            br#"<ZTUITypeList name="catalogue"><UIRegion w="57" h="48"/></ZTUITypeList>"#,
+        ).unwrap();
+        let adopt = parse_blue_fang_source_document(
+            AssetPath::new("ui/template/adopt.xml"),
+            br#"<UIButton templateName="adopt" name="icon"><UIRegion w="57" h="48"/></UIButton>"#,
+        ).unwrap();
+        let mut input = AuthoredUiDocument {
+            virtual_path: parsed.path.key(), id: AssetId::default(),
+            role: UiDocumentRole::PurchaseCatalogue,
+            source: SourceUiDocument::parse(&parsed),
+            templates: std::collections::BTreeMap::from([("adopt".to_owned(), SourceUiDocument::parse(&adopt).root)]),
+            image_selections: Vec::new(), interaction_cursors: None,
+            placement_preview: None, role_targets: Default::default(),
+            resolved_dependencies: Default::default(),
+        };
+        for name in ["adopt", "purchaseicon"] {
+            if name == "purchaseicon" {
+                input.templates.insert(name.to_owned(), SourceUiDocument::parse(&adopt).root);
+            }
+            let document = lower_ui_document(&input).unwrap();
+            let expected = AssetId::from_virtual_path(&list_row_document_path(name));
+            assert!(document.nodes.iter().any(|node| matches!(&node.widget,
+                UiWidgetRecord::TypeList { row_document, .. } if *row_document == expected)));
+        }
+    }
 
     #[test]
     fn catalogue_without_filter_menu_loads_archive_selected_research_fragment() {

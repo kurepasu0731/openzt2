@@ -20,6 +20,8 @@ FILTERS = {
         "classic_japanese_locale_tests",
         "classic_gameplay_cursor_tests",
         "classic_ui_sound_alias_tests",
+        "classic_purchase_row_template_tests",
+        "classic_type_list_lowers_to_available_adopt_row_document",
         "animal_purchase_family_tests",
         "classic_cursor_string_type_lowers_to_existing_cursor_action",
         "classic_inherited_footprint_tests",
