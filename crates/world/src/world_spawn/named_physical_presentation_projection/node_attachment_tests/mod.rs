@@ -108,3 +108,23 @@ fn holder_waits_for_a_node_from_a_model_that_loads_later() {
         .get::<PendingNamedPresentationNodeAttachment>(holder)
         .is_none());
 }
+
+#[test]
+fn classic_guest_head_socket_follows_late_animated_joint_without_duplicate_holder() {
+    let mut app = App::new();
+    app.add_systems(Update, attach_named_presentations_to_model_nodes);
+    let (owner, static_socket) = spawn_owner_with_node(app.world_mut(), "link_head");
+    let holder = spawn_holder(app.world_mut(), owner, "Link_Head");
+
+    app.update();
+    assert_eq!(app.world().get::<ChildOf>(holder).map(ChildOf::parent), Some(static_socket));
+    assert!(app.world().get::<PendingNamedPresentationNodeAttachment>(holder).is_some());
+
+    let joint = app.world_mut().spawn((ChildOf(owner), Name::new("Link_Head"))).id();
+    app.update();
+    assert_eq!(app.world().get::<ChildOf>(holder).map(ChildOf::parent), Some(joint));
+    assert_eq!(app.world().get::<Visibility>(holder), Some(&Visibility::Inherited));
+    assert!(app.world().get::<PendingNamedPresentationNodeAttachment>(holder).is_none());
+    app.update();
+    assert_eq!(app.world().get::<ChildOf>(holder).map(ChildOf::parent), Some(joint));
+}
