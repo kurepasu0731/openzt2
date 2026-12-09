@@ -9,6 +9,7 @@ use std::{
 use bevy::{
     prelude::*,
     render::view::screenshot::{save_to_disk, Screenshot},
+    time::Real,
     window::PrimaryWindow,
 };
 use openzt2_game_assets::application_lifecycle::GamePhase;
@@ -24,7 +25,7 @@ use openzt2_interface_state::{
 
 const HISTORY_WINDOW: Duration = Duration::from_secs(60);
 const MAX_HISTORY: usize = 2048;
-const CATEGORIES: [(KeyCode, &str); 8] = [
+const CATEGORIES: [(KeyCode, &str); 9] = [
     (KeyCode::Digit1, "render"),
     (KeyCode::Digit2, "texture-ui"),
     (KeyCode::Digit3, "camera-controls"),
@@ -32,6 +33,7 @@ const CATEGORIES: [(KeyCode, &str); 8] = [
     (KeyCode::Digit5, "audio"),
     (KeyCode::Digit6, "simulation"),
     (KeyCode::Digit7, "performance"),
+    (KeyCode::Digit8, "pass"),
     (KeyCode::F8, "other"),
 ];
 
@@ -58,7 +60,7 @@ impl Reporter {
         while self.history.front().is_some_and(|(at, _)| {
             elapsed.saturating_sub(*at) > HISTORY_WINDOW || self.history.len() > MAX_HISTORY
         }) {
-            self.history.pop_front();
+            let _ = self.history.pop_front();
         }
     }
 }
@@ -75,7 +77,7 @@ pub(super) fn install(app: &mut App) {
         error!("Test reporter disabled: {error}");
         return;
     }
-    info!("Test reporter active: Ctrl+Shift+1..7 or Ctrl+Shift+F8");
+    info!("Test reporter active: Ctrl+Shift+1..8 or Ctrl+Shift+F8");
     app.insert_resource(Reporter {
         directory,
         started: Instant::now(),
