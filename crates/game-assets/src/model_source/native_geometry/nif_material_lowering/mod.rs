@@ -56,7 +56,14 @@ pub(super) fn lower_netimmerse_native_material(
                 _ => None,
             });
         let path = reference.and_then(&mut *resolve_texture);
-        if path.is_none() {
+        if path.is_none() && role == "base" && reference.is_some_and(|name| !name.trim().is_empty()) {
+            bevy::log::warn!(
+                model = %document.source_path,
+                geometry_block,
+                texture = ?reference,
+                "NIF base texture not found; rendering without it"
+            );
+        } else if path.is_none() {
             bevy::log::debug!(
                 model = %document.source_path,
                 geometry_block,
