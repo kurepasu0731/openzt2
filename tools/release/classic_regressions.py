@@ -10,6 +10,9 @@ import time
 
 WORKSPACE = Path(__file__).resolve().parents[2]
 FILTERS = {
+    "openzt2_game": (
+        "test_reporter_tests",
+    ),
     "openzt2_game_assets": (
         "classic_guest_policy_tests",
         "species_precedence_tests",
