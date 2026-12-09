@@ -157,3 +157,17 @@ Owner confirmed HUD rendering after dbd8bb9. Latest runtime log (test 5) shows t
 - Classic Ibex/Jaguar XML refers to six medium/large grass/dirt/snow footstep tags with no matching factory in the exported XML. The inventory contains all twelve shared soft/hard paw recordings for these surfaces. Added a lower-precedence classic-only fallback for unresolved tags; authored playable cues win, missing recordings remain unresolved. Surface and intensity are matched, but mixing and choice of recording are an approximation, not verified original-game behavior.
 - Removed redundant parent membership for eleven environment systems and four UI systems (construction undo, admissions toggle, two research projections), keeping the existing inner sets, ordering and state conditions.
 - Added and registered regression tests for temporary audio classification and the footstep fallback. Rust compilation, CI and Windows playback/schedule-warning verification are pending; no new binary has been produced at this checkpoint.
+
+## Hands-on test 7 — reporter-first checkpoint (2026-12-09)
+
+Owner confirms catalogue item rows now appear and interactive object placement is possible. Reported defects, deliberately deferred until reporting is easier:
+
+- Guest heads missing.
+- Incorrect shop signage.
+- Coarse terrain textures.
+- Awkward camera controls.
+- Cannot enter guest first-person view.
+- Incorrect item textures in the details panel.
+- Too few sound effects.
+
+The portable Windows test package now includes Start-TestPlay.cmd, a PowerShell launcher, Japanese instructions and the build commit. The opt-in runtime recorder captures category markers, game-window screenshots, selected catalogue/entity IDs, camera pose/mode/rig, pointer actions, frame timing, authored UI activations, audio requests and asset loading failures with a bounded 60-second/2048-event history. The launcher retains stdout/stderr and binary SHA-256, and compresses the session after game exit. No raw keyboard text, desktop capture, proprietary game file copies or upload. Actual sound playback, full audio/video capture, optional free-text tagging, automatic exhaustive item placement and screenshot comparison are not implemented by this checkpoint. The existing mod-audit animal batch is a separate feature and is not an exhaustive classic catalogue tester. Validate the new reporter's regression tests and Windows portable package, then check hotkeys, screenshots, logs, ZIP generation and runtime overhead on the owner machine before expanding the automation.
