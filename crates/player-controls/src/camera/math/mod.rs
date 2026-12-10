@@ -150,6 +150,9 @@ pub(crate) enum WheelZoomQueue {
 
 pub(crate) fn queue_wheel_zoom(queue: &mut WheelZoomQueue, wheel_notches: f32) {
     const SECONDS_PER_NOTCH: f32 = 0.08;
+    if !wheel_notches.is_finite() {
+        return;
+    }
     let Some(notch) = WheelDirection::of(wheel_notches) else {
         return;
     };
@@ -172,7 +175,11 @@ pub(crate) fn consume_wheel_zoom(queue: &mut WheelZoomQueue, delta_seconds: f32)
     let WheelZoomQueue::Pending { direction, seconds } = *queue else {
         return 0.0;
     };
-    let remaining = seconds - delta_seconds.min(seconds);
+    if !delta_seconds.is_finite() || delta_seconds <= 0.0 {
+        return 0.0;
+    }
+    let consumed = delta_seconds.min(seconds);
+    let remaining = seconds - consumed;
     *queue = if remaining > 0.0 {
         WheelZoomQueue::Pending {
             direction,
@@ -181,7 +188,9 @@ pub(crate) fn consume_wheel_zoom(queue: &mut WheelZoomQueue, delta_seconds: f32)
     } else {
         WheelZoomQueue::Idle
     };
-    direction.sign() * 2.0
+    // The caller integrates this rate across the whole frame. On the final
+    // partial tick, apply only the unconsumed fraction of the wheel impulse.
+    direction.sign() * 2.0 * (consumed / delta_seconds)
 }
 
 pub(crate) fn overhead_eye_and_target(rig: &OverheadRig) -> (Vec3, Vec3) {
