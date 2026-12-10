@@ -142,6 +142,7 @@ FILTERS = {
     ),
     "openzt2_player_controls": (
         "camera_calculation_tests",
+        "classic_camera_focus_tests",
     ),
     "openzt2_visitors": (
         "guest_arrival_grid_tests",
