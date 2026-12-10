@@ -265,6 +265,13 @@ pub(super) fn prepare_pending_effect_instances_from_loaded_authored_assets(
                 )));
             }
         }
+        if let ParticleDocument::LegacyNif(effect) = &effect_asset.particle_document {
+            if let Some(texture) = effect.base_texture.as_ref().filter(|_| !effect.mesh_particles) {
+                commands.entity(effect_entity).insert(bevy_hanabi::prelude::EffectMaterial {
+                    images: vec![asset_server.load(texture.clone())],
+                });
+            }
+        }
         add_legacy_nif_particle_mesh_binding(
             &mut commands,
             &asset_server,
