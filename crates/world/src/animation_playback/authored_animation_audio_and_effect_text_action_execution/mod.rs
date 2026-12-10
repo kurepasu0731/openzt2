@@ -159,7 +159,8 @@ impl AuthoredAnimationAudioAndEffectTextActionExecutionContext<'_, '_> {
         let Ok(target) = self.transforms.get(effect_target_entity) else {
             return;
         };
-        let position = target.translation();
+        let target = target.compute_transform();
+        let position = target.translation;
         if !disable_distance_culling
             && !openzt2_zoo_state::terrain::terrain_world_sampling::terrain_chunk_at(
                 &self.terrain_index,
@@ -171,7 +172,7 @@ impl AuthoredAnimationAudioAndEffectTextActionExecutionContext<'_, '_> {
             return;
         }
         if !attach_to_target && water_vertical_offset.is_none()
-            && self.queue_classic_dictionary_effect(effect_asset_path, target.compute_transform())
+            && self.queue_classic_dictionary_effect(effect_asset_path, target)
         {
             return;
         }
@@ -201,7 +202,7 @@ impl AuthoredAnimationAudioAndEffectTextActionExecutionContext<'_, '_> {
             effect_transform: if attach_to_target {
                 Transform::IDENTITY
             } else {
-                target.compute_transform()
+                target
             },
             manual_particle_count: 0,
         };
