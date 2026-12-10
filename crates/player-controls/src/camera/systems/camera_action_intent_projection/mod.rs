@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 
 use crate::input::input_execution_types::DeviceControlAxes;
-use openzt2_interface_state::input::input_types::ActionRequest;
+use openzt2_interface_state::input::input_types::{ActionRequest, ActionSource};
 use openzt2_interface_state::input::input_types::GameAction;
 use openzt2_interface_state::input::input_types::PrimaryPointerInputState;
 use openzt2_zoo_state::construction::construction_tool_and_placement_policy_types::ConstructionTool;
@@ -30,12 +30,20 @@ pub(crate) fn project_camera_actions_into_camera_intent(
         With<ZooCamera>,
     >,
 ) {
-    let mut digital_turn = 0.0;
+    let mut digital_turn = if axes.turn.is_finite() { axes.turn } else { 0.0 };
     let construction_owns_rotation = matches!(*tool, ConstructionTool::Place(_))
         || matches!(*tool, ConstructionTool::Fence(_))
             && placement_policy.fence_shape != openzt2_zoo_state::construction::construction_tool_and_placement_policy_types::FencePlacementShape::Freeform;
+    if construction_owns_rotation {
+        digital_turn = 0.0;
+    }
     let mut digital_zoom = 0.0;
     for request in actions.read() {
+        // Device held axes already represent these actions. Preserve only
+        // synthetic one-shot requests here, avoiding first-frame double input.
+        if request.source != ActionSource::System {
+            continue;
+        }
         match request.action {
             GameAction::RotateLeft if !construction_owns_rotation => digital_turn -= 1.0,
             GameAction::RotateRight if !construction_owns_rotation => digital_turn += 1.0,
