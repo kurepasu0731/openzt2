@@ -274,6 +274,11 @@ pub(super) fn execute_audio_cue_playback_requests(
             _ if request.emitter.is_some() => 1,
             _ => 2,
         };
+        // Do not evict an audible voice for a request with no resolvable
+        // source. Classic data contains cues with unavailable source WAVs.
+        let Some(clip) = resolved_cue.clip(&asset_server, variant.source_id) else {
+            continue;
+        };
         let active_voices = &mut active_voice_pools[voice_pool_index];
         if active_voices.len() >= voice_limit {
             let Some((lowest_priority_index, &(_, lowest_priority))) = active_voices
@@ -289,9 +294,6 @@ pub(super) fn execute_audio_cue_playback_requests(
             let (displaced_voice_entity, _) = active_voices.swap_remove(lowest_priority_index);
             commands.entity(displaced_voice_entity).despawn();
         }
-        let Some(clip) = resolved_cue.clip(&asset_server, variant.source_id) else {
-            continue;
-        };
         let playback_settings = PlaybackSettings {
             mode: if request.force_looped || variant.flags & VARIANT_LOOPED != 0 {
                 PlaybackMode::Loop
