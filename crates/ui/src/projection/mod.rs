@@ -265,30 +265,26 @@ pub(super) fn reconcile_ui_list_rows(
     active_localization: Res<LocalizationPrecedenceIndex>,
     localizations: Res<Assets<LocalizationAsset>>,
     image_selection: Option<Res<UiAuthoredImageSelectionDiagnosticOverride>>,
+    mut deferred_row_counts: Local<Vec<(Entity, u16)>>,
 ) {
     let image_selection_index = image_selection
         .as_deref()
         .map(UiAuthoredImageSelectionDiagnosticOverride::candidate_index);
+    // Drain every request even if localization is not ready. Bevy messages
+    // expire after a few frames; losing an initial count can leave a visible
+    // catalogue empty until its next activation.
+    deferred_row_counts.retain(|(list, _)| lists.contains(*list));
+    for request in requests.read() {
+        if lists.contains(request.list) {
+            remember_ui_list_row_count(&mut deferred_row_counts, request.list, request.count);
+        }
+    }
     let Some(localization) = active_localization.borrow_loaded_localization_view(&localizations)
     else {
         return;
     };
-
-    // Several authored activation paths can size the same list in one frame.
-    // Only the last request is observable, and it must be known before a
-    // pending row from an earlier request is projected into the live tree.
-    let mut final_requested_row_counts = Vec::<(Entity, u16)>::new();
-    for request in requests.read() {
-        let count = request.count.min(256);
-        if let Some((_, current_count)) = final_requested_row_counts
-            .iter_mut()
-            .find(|(list, _)| *list == request.list)
-        {
-            *current_count = count;
-        } else {
-            final_requested_row_counts.push((request.list, count));
-        }
-    }
+    // Only the last count for each list is observable.
+    let final_requested_row_counts = std::mem::take(&mut *deferred_row_counts);
 
     for pending_row in &pending {
         let (pending_entity, pending_row) = pending_row;
@@ -477,5 +473,34 @@ mod tests {
         assert!(!app.world().entities().contains(root));
         assert!(!app.world().entities().contains(child));
         assert!(app.world().entities().contains(owner));
+    }
+}
+
+
+fn remember_ui_list_row_count(counts: &mut Vec<(Entity, u16)>, list: Entity, count: u16) {
+    let count = count.min(256);
+    if let Some((_, previous)) = counts.iter_mut().find(|(entity, _)| *entity == list) {
+        *previous = count;
+    } else {
+        counts.push((list, count));
+    }
+}
+
+#[cfg(test)]
+mod classic_deferred_list_count_tests {
+    use super::*;
+
+    #[test]
+    fn deferred_list_counts_keep_the_latest_request_per_live_list() {
+        let mut world = World::new();
+        let first = world.spawn_empty().id();
+        let second = world.spawn_empty().id();
+        let mut counts = Vec::new();
+        remember_ui_list_row_count(&mut counts, first, 20);
+        remember_ui_list_row_count(&mut counts, second, 999);
+        remember_ui_list_row_count(&mut counts, first, 0);
+        assert_eq!(counts, vec![(first, 0), (second, 256)]);
+        assert_eq!(std::mem::take(&mut counts), vec![(first, 0), (second, 256)]);
+        assert!(counts.is_empty());
     }
 }
