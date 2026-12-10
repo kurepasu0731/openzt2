@@ -36,11 +36,20 @@ impl AuthoredAnimationAudioAndEffectTextActionExecutionContext<'_, '_> {
                 terrain_sound, "animation sound has no matching audio cue");
             return;
         };
+        // Clip-local timestamps repeat every loop and across animals.
+        // Mix in event order and emitter identity so weighted variants,
+        // pitch and gain do not always choose the same sample.
+        *self.sound_sequence = self.sound_sequence.wrapping_add(1);
+        let selection = animation_sound_selection(
+            *self.sound_sequence,
+            animation_playback_controller_entity.to_bits(),
+            event_time_milliseconds,
+        );
         if update_audio_position {
             self.audio_messages.write(PlayAudioCue {
                 cue,
                 emitter: Some(animation_playback_controller_entity),
-                selection: u64::from(event_time_milliseconds),
+                selection,
                 priority: 128,
                 force_looped: audio_loops,
             });
@@ -49,7 +58,7 @@ impl AuthoredAnimationAudioAndEffectTextActionExecutionContext<'_, '_> {
                 .write(PlayPositionedAudioCue {
                     cue,
                     world_position: position,
-                    selection: u64::from(event_time_milliseconds),
+                    selection,
                     priority: 128,
                     force_looped: audio_loops,
                     listener_above_water: true,
@@ -190,5 +199,31 @@ impl AuthoredAnimationAudioAndEffectTextActionExecutionContext<'_, '_> {
                 attached_entity: effect_target_entity,
                 effect_asset: Some(effect_asset),
             });
+    }
+}
+
+fn animation_sound_selection(sequence: u64, emitter: u64, clip_time_ms: u32) -> u64 {
+    // SplitMix64 finalizer; spread small counters across every bit used by
+    // downstream deterministic variant and gain/pitch sampling.
+    let mut value = sequence.wrapping_add(emitter.rotate_left(32))
+        .wrapping_add(u64::from(clip_time_ms).rotate_left(17));
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    value ^ (value >> 31)
+}
+
+#[cfg(test)]
+mod classic_animation_sound_selection_tests {
+    use super::*;
+
+    #[test]
+    fn repeating_animation_event_varies_selection_deterministically() {
+        let first = animation_sound_selection(1, 100, 240);
+        assert_eq!(first, animation_sound_selection(1, 100, 240));
+        assert_ne!(first, animation_sound_selection(2, 100, 240));
+        assert_ne!(first, animation_sound_selection(1, 101, 240));
+        let samples = (1..=32).map(|sequence| animation_sound_selection(sequence, 100, 240) >> 62)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(samples.len(), 4);
     }
 }
