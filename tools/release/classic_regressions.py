@@ -64,6 +64,7 @@ FILTERS = {
     ),
     "openzt2_audio": (
         "classic_placement_sound_tests",
+        "classic_audio_weight_tests",
     ),
     "openzt2_animals": (
         "classic_offer_visibility_tests",
@@ -137,6 +138,10 @@ FILTERS = {
     ),
     "openzt2_world": (
         "node_attachment_tests",
+        "classic_animation_sound_selection_tests",
+    ),
+    "openzt2_player_controls": (
+        "camera_calculation_tests",
     ),
     "openzt2_visitors": (
         "guest_arrival_grid_tests",
