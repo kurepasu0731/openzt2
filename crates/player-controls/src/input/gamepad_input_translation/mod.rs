@@ -51,6 +51,10 @@ pub(super) fn translate_connected_gamepad_state_to_game_actions_and_control_axes
             (-pan.x).max(0.0),
         ];
         let look = Vec2::ZERO;
+        let turn = if ui_navigation { 0.0 } else {
+            f32::from(game_action_is_held(GameAction::RotateRight, &action_bindings, gamepad))
+                - f32::from(game_action_is_held(GameAction::RotateLeft, &action_bindings, gamepad))
+        };
         let zoom = if ui_navigation {
             0.0
         } else {
@@ -111,6 +115,7 @@ pub(super) fn translate_connected_gamepad_state_to_game_actions_and_control_axes
         }
         let mut gamepad_input_was_meaningful = pan != Vec2::ZERO
             || look != Vec2::ZERO
+            || turn != 0.0
             || zoom != 0.0
             || menu_direction.is_some()
             || gamepad.any_just_pressed([GamepadButton::South, GamepadButton::East]);
@@ -155,6 +160,7 @@ pub(super) fn translate_connected_gamepad_state_to_game_actions_and_control_axes
                 pan,
                 pan_directions,
                 look,
+                turn,
                 zoom,
             };
             active_input_device.source = ActionSource::Controller(gamepad_entity);
