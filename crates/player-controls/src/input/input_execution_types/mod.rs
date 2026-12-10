@@ -7,6 +7,7 @@ pub(crate) struct DeviceControlAxes {
     pub(crate) pan: Vec2,
     /// Forward, backward, right, and left magnitudes retained independently.
     pub(crate) pan_directions: [f32; 4],
+    /// Look rate: mouse displacement divided by frame time, not a bounded stick axis.
     pub(crate) look: Vec2,
     /// Held digital rotation, independent of mouse motion and one-shot actions.
     pub(crate) turn: f32,
