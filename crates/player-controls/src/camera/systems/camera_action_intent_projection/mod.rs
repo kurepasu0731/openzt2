@@ -53,7 +53,8 @@ pub(crate) fn project_camera_actions_into_camera_intent(
         }
     }
 
-    let turn = (axes.look.x + digital_turn).clamp(-1.0, 1.0);
+    let turn = digital_turn.clamp(-1.0, 1.0);
+    let mouse_turn = if axes.look.is_finite() { axes.look } else { Vec2::ZERO };
     let zoom = (axes.zoom + digital_zoom).clamp(-1.0, 1.0);
     for (mut intent, mode, mouse_look, photo_mode) in &mut cameras {
         if !photo_mode {
@@ -69,8 +70,8 @@ pub(crate) fn project_camera_actions_into_camera_intent(
             ];
             intent.pan_directions =
                 std::array::from_fn(|index| axes.pan_directions[index].max(ui_directions[index]));
-            intent.turn = (turn + intent.ui_turn).clamp(-1.0, 1.0);
-            intent.pitch = if mouse_look { -axes.look.y } else { 0.0 };
+            intent.turn = (turn + intent.ui_turn).clamp(-1.0, 1.0) + mouse_turn.x;
+            intent.pitch = if mouse_look { -mouse_turn.y } else { 0.0 };
             intent.zoom = (zoom + intent.ui_zoom).clamp(-1.0, 1.0);
             if capture.wheel
                 == openzt2_interface_state::ui::pointer_capture_types::UiWheelCapture::World
