@@ -9,6 +9,9 @@ pub struct LegacyNifParticleEffect {
     pub effect_id: AssetId,
     pub emitter_id: AssetId,
     pub model: String,
+    /// Archive-resolved external base texture of the particle geometry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_texture: Option<String>,
     pub source_block: u32,
     pub capacity: u32,
     pub particle_radius: f32,
