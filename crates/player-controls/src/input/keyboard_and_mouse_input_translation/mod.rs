@@ -105,6 +105,11 @@ pub(super) fn translate_keyboard_and_mouse_state_to_game_actions_and_control_axe
     } else {
         Vec2::ZERO
     };
+    let turn = read_digital_game_action_magnitude(
+        &action_bindings, GameAction::RotateRight, gameplay_keyboard, &mouse_buttons,
+    ) - read_digital_game_action_magnitude(
+        &action_bindings, GameAction::RotateLeft, gameplay_keyboard, &mouse_buttons,
+    );
     let zoom = (read_digital_game_action_magnitude(
         &action_bindings,
         GameAction::ZoomIn,
@@ -121,12 +126,14 @@ pub(super) fn translate_keyboard_and_mouse_state_to_game_actions_and_control_axe
         pan,
         pan_directions,
         look,
+        turn,
         zoom,
     };
 
     let mut keyboard_or_mouse_input_was_meaningful =
         pan_directions.iter().any(|magnitude| *magnitude > 0.0)
             || look != Vec2::ZERO
+            || turn != 0.0
             || zoom != 0.0
             || pointer_input.wheel_y != 0.0
             || accumulated_mouse_motion.delta != Vec2::ZERO
