@@ -135,7 +135,7 @@ impl AuthoredAnimationSoundResolution<'_, '_> {
         None
     }
 
-    fn terrain_surface(&self, position: Vec3) -> Option<(&str, bool, Option<&str>)> {
+    pub(super) fn terrain_surface(&self, position: Vec3) -> Option<(&str, bool, Option<&str>)> {
         let entity = terrain_chunk_at(self.terrain_index.as_ref()?, position.xz())?;
         let (chunk, edited) = self.chunks.get(entity).ok()?;
         let asset = self.terrain_assets.as_ref()?.get(&chunk.asset)?;
