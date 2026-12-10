@@ -111,6 +111,7 @@ pub(crate) fn request_visible_catalogue_type_list_row_counts(
         Ref<UiTypeListPolicy>,
         Option<Ref<TypeListFilter>>,
         Ref<InheritedVisibility>,
+        Option<&UiNodeId>,
     )>,
     mut removed_type_list_filters: RemovedComponents<TypeListFilter>,
     mut row_count_requests: MessageWriter<SetUiListRowCount>,
@@ -129,7 +130,7 @@ pub(crate) fn request_visible_catalogue_type_list_row_counts(
     let (world_session_mode, scenario_availability) =
         resolve_catalogue_world_session_mode_and_scenario_availability(&selected_worlds);
 
-    for (list_entity, type_list_policy, type_list_filter, inherited_visibility) in &type_lists {
+    for (list_entity, type_list_policy, type_list_filter, inherited_visibility, node_id) in &type_lists {
         let type_list_filter_changed = type_list_filter.as_ref().is_some_and(Ref::is_changed);
         if !inherited_visibility.get()
             || (!type_list_policy.is_added()
@@ -151,13 +152,21 @@ pub(crate) fn request_visible_catalogue_type_list_row_counts(
             scenario_availability,
             &unlocked_catalogue_definitions,
         );
-        debug!(
-            list = ?list_entity,
-            included_kinds = ?type_list_policy.included_kinds,
-            excluded_kinds = ?type_list_policy.excluded_kinds,
-            row_count,
-            "resolved catalogue type-list"
-        );
+        // Report the food-list result at ordinary playtest log level. The
+        // classic shell and keeper context lists both request the food kind;
+        // node identity distinguishes them without guessing a species filter.
+        if type_list_policy.included_kinds.contains(&AssetId::from_key("food")) {
+            info!(list = ?list_entity, node = ?node_id.map(|node| node.id),
+                row_count, "resolved food catalogue type-list");
+        } else {
+            debug!(
+                list = ?list_entity,
+                included_kinds = ?type_list_policy.included_kinds,
+                excluded_kinds = ?type_list_policy.excluded_kinds,
+                row_count,
+                "resolved catalogue type-list"
+            );
+        }
         row_count_requests.write(SetUiListRowCount {
             list: list_entity,
             count: row_count,
