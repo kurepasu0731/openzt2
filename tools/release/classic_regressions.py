@@ -146,6 +146,8 @@ FILTERS = {
         "camera_calculation_tests",
         "classic_camera_focus_tests",
         "classic_held_camera_rotation_tests",
+        "classic_mouse_look_rate_integrates_equal_distance_at_different_frame_rates",
+        "first_person_view_angle_integration_tests",
     ),
     "openzt2_visitors": (
         "guest_arrival_grid_tests",
