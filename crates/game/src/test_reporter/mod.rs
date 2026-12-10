@@ -16,7 +16,8 @@ use bevy::{
 use openzt2_game_assets::application_lifecycle::GamePhase;
 use openzt2_interface_state::{
     camera::{camera_control_message_types::{RestoreCameraMode, SetCameraMode},
-        camera_runtime_state_types::{CameraMode, OverheadRig, ZooCamera}},
+        camera_runtime_state_types::{CameraMode, OverheadRig, ZooCamera},
+        world_pointer_ray_types::WorldPointerRay},
     information::{
         catalogue_types::SelectedCatalogueEntry,
         entity_selection_types::{Inspectable, SelectedEntity},
@@ -35,7 +36,7 @@ use openzt2_world_state::{
     animation_playback::animation_playback_controller_types::AnimationPlaybackController,
 };
 use openzt2_zoo_state::{
-    animal_lifecycle::types::Animal,
+    animal_lifecycle::types::{Animal, AnimalVariant, SpeciesHandle},
     locomotion::locomotion_types::{Destination, LocomotionMode, Route, Steering, Velocity},
 };
 
@@ -43,6 +44,8 @@ const HISTORY_WINDOW: Duration = Duration::from_secs(60);
 const MOTION_WINDOW: Duration = Duration::from_secs(15);
 const MOTION_SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
 const MAX_MOTION_SAMPLES: usize = 150;
+const MAX_POINTER_ANIMALS: usize = 3;
+const ANIMAL_POINTER_RADIUS_M: f32 = 3.0;
 const MAX_HISTORY: usize = 2048;
 const MAX_UI_HISTORY: usize = 512;
 const CATEGORIES: [(KeyCode, &str); 9] = [
@@ -199,13 +202,17 @@ fn record_immersive_mode_events(
 fn record_selected_animal_motion(
     mut report: ResMut<Reporter>,
     selection: Option<Res<SelectedEntity>>,
+    pointer: Option<Res<WorldPointerRay>>,
     animals: Query<(
+        Entity,
         &GlobalTransform,
         Option<&Velocity>,
         Option<&Steering>,
         Option<&Destination>,
         Option<&Route>,
         Option<&LocomotionMode>,
+        Option<&SpeciesHandle>,
+        Option<&AnimalVariant>,
     ), With<Animal>>,
     animations: Query<(Entity, &AnimationPlaybackController, Option<&AnimationPresentationOwner>)>,
 ) {
@@ -219,26 +226,55 @@ fn record_selected_animal_motion(
     }) {
         let _ = report.motion_history.pop_front();
     }
-    let Some(entity) = selection.and_then(|selection| selection.0) else { return; };
-    let Ok((pose, velocity, steering, destination, route, mode)) = animals.get(entity) else { return; };
-    let mut sample = format!(
-        "animal={entity:?} position={:?} rotation={:?} velocity={velocity:?} steering={steering:?} destination={destination:?} mode={mode:?}",
-        pose.translation(), pose.rotation(),
-    );
-    if let Some(route) = route {
-        let _ = write!(sample, " route_cursor={}/{} waypoint={:?}", route.cursor, route.points.len(), route.current());
+    let selected = selection.and_then(|selection| selection.0).filter(|entity| animals.contains(*entity));
+    let mut targets: Vec<(Entity, &str)> = selected.into_iter().map(|entity| (entity, "selected")).collect();
+    // A tester may point at an animal without selecting it (reports 0014/15).
+    // Record the closest few candidates to the world ray, not a claim that
+    // they are actually picked; occlusion and animated bounds are not tested.
+    if let Some(ray) = pointer.as_ref().and_then(|pointer| pointer.0) {
+        let mut nearby = animals.iter().filter_map(|(entity, pose, ..)| {
+            if Some(entity) == selected { return None; }
+            let distance = forward_ray_distance_squared(ray.origin, *ray.direction, pose.translation())?;
+            (distance <= ANIMAL_POINTER_RADIUS_M * ANIMAL_POINTER_RADIUS_M)
+                .then_some((entity, distance))
+        }).collect::<Vec<_>>();
+        nearby.sort_unstable_by(|left, right| left.1.total_cmp(&right.1).then_with(|| left.0.to_bits().cmp(&right.0.to_bits())));
+        targets.extend(nearby.into_iter().take(MAX_POINTER_ANIMALS).map(|(entity, _)| (entity, "near_pointer")));
     }
-    for (controller, playback, owner) in &animations {
-        if controller == entity || owner.is_some_and(|owner| owner.gameplay_entity == entity) {
-            let _ = write!(sample, " controller={controller:?} clip={:?} elapsed_ms={} generation={} speed={} state={:?}",
-                playback.animation_clip_asset_key, playback.elapsed_milliseconds,
-                playback.playback_generation, playback.playback_speed_permille, playback.playback_state);
+    if targets.is_empty() { return; }
+    let mut sample = String::new();
+    for (entity, source) in targets {
+        let Ok((_, pose, velocity, steering, destination, route, mode, species, variant)) = animals.get(entity) else { continue; };
+        let _ = write!(sample,
+            " animal={entity:?} source={source} species={species:?} variant={variant:?} position={:?} rotation={:?} velocity={velocity:?} steering={steering:?} destination={destination:?} mode={mode:?}",
+            pose.translation(), pose.rotation(),
+        );
+        if let Some(route) = route {
+            let _ = write!(sample, " route_cursor={}/{} waypoint={:?}", route.cursor, route.points.len(), route.current());
         }
+        for (controller, playback, owner) in &animations {
+            if controller == entity || owner.is_some_and(|owner| owner.gameplay_entity == entity) {
+                let _ = write!(sample, " controller={controller:?} clip={:?} elapsed_ms={} generation={} speed={} state={:?}",
+                    playback.animation_clip_asset_key, playback.elapsed_milliseconds,
+                    playback.playback_generation, playback.playback_speed_permille, playback.playback_state);
+            }
+        }
+        sample.push_str(";");
     }
     report.motion_history.push_back((elapsed, sample));
     while report.motion_history.len() > MAX_MOTION_SAMPLES {
         let _ = report.motion_history.pop_front();
     }
+}
+
+fn forward_ray_distance_squared(origin: Vec3, direction: Vec3, position: Vec3) -> Option<f32> {
+    let offset = position - origin;
+    let depth = offset.dot(direction);
+    if !depth.is_finite() || depth < 0.0 {
+        return None;
+    }
+    let squared = (offset - direction * depth).length_squared();
+    squared.is_finite().then_some(squared)
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -342,7 +378,7 @@ fn record_and_capture(
         let _ = writeln!(body, "[{}ms] {event}", at.as_millis());
     }
     if category == "simulation" {
-        let _ = writeln!(body, "\nRECENT SELECTED ANIMAL MOTION (100ms samples)");
+        let _ = writeln!(body, "\nRECENT SELECTED AND NEAR-POINTER ANIMAL MOTION (100ms samples)");
         for (at, sample) in &report.motion_history {
             if elapsed.saturating_sub(*at) <= MOTION_WINDOW {
                 let _ = writeln!(body, "[{}ms] {sample}", at.as_millis());
@@ -366,6 +402,13 @@ fn write_report(directory: &Path, body: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod test_reporter_tests {
     use super::*;
+
+    #[test]
+    fn pointer_motion_candidates_exclude_animals_behind_the_camera() {
+        assert_eq!(forward_ray_distance_squared(Vec3::ZERO, Vec3::Z, Vec3::new(1.0, 0.0, 8.0)), Some(1.0));
+        assert_eq!(forward_ray_distance_squared(Vec3::ZERO, Vec3::Z, Vec3::NEG_Z), None);
+        assert_eq!(forward_ray_distance_squared(Vec3::ZERO, Vec3::Z, Vec3::splat(f32::NAN)), None);
+    }
 
     #[test]
     fn requires_modifier_chord_and_new_press() {
