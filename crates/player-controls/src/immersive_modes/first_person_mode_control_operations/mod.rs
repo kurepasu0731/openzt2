@@ -123,7 +123,13 @@ pub(super) fn apply_allowed_look_rotation_and_cancellation_to_first_person_view<
     zoo_camera_tuning: &Query<(&CameraTuning, Has<CameraMouseLook>), With<ZooCamera>>,
     exit_requests: &mut MessageWriter<ExitImmersiveMode>,
 ) {
-    let mut digital_horizontal_turn = 0.0;
+    let mut digital_horizontal_turn = if interaction_action_flags_allow_required_mode_action_flags(
+        allowed_interaction_actions, ImmersiveModeActionFlags::ROTATE,
+    ) && control_axes.turn.is_finite() {
+        control_axes.turn
+    } else {
+        0.0
+    };
     for action_request in action_requests.read() {
         if !interaction_action_flags_allow_requested_game_action(
             allowed_interaction_actions,
@@ -132,8 +138,8 @@ pub(super) fn apply_allowed_look_rotation_and_cancellation_to_first_person_view<
             continue;
         }
         match action_request.action {
-            GameAction::RotateLeft => digital_horizontal_turn -= 1.0,
-            GameAction::RotateRight => digital_horizontal_turn += 1.0,
+            GameAction::RotateLeft if action_request.source == ActionSource::System => digital_horizontal_turn -= 1.0,
+            GameAction::RotateRight if action_request.source == ActionSource::System => digital_horizontal_turn += 1.0,
             GameAction::Cancel => {
                 request_cancelled_immersive_mode_exit(controller_entity, exit_requests);
             }
