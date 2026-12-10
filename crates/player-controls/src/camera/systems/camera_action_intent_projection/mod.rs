@@ -86,3 +86,44 @@ pub(crate) fn project_camera_actions_into_camera_intent(
         }
     }
 }
+
+
+#[cfg(test)]
+mod classic_held_camera_rotation_tests {
+    use super::*;
+    use openzt2_game_data::AssetId;
+    use openzt2_interface_state::ui::pointer_capture_types::UiPointerCapture;
+    use openzt2_zoo_state::construction::construction_tool_and_placement_policy_types::ConstructionPlacementPolicy;
+
+    #[test]
+    fn held_turn_survives_multiple_frames_but_construction_owns_rotation() {
+        let mut app = App::new();
+        app.init_resource::<DeviceControlAxes>()
+            .init_resource::<PrimaryPointerInputState>()
+            .init_resource::<ConstructionTool>()
+            .init_resource::<ConstructionPlacementPolicy>()
+            .init_resource::<UiPointerCapture>()
+            .add_message::<ActionRequest>()
+            .add_systems(Update, project_camera_actions_into_camera_intent);
+        let camera = app.world_mut().spawn((ZooCamera, CameraMode::Overhead, CameraIntent::default())).id();
+        app.world_mut().resource_mut::<DeviceControlAxes>().turn = 1.0;
+        app.world_mut().write_message(ActionRequest {
+            action: GameAction::RotateRight,
+            source: ActionSource::KeyboardMouse,
+        });
+        for _ in 0..3 {
+            app.update();
+            assert_eq!(app.world().get::<CameraIntent>(camera).unwrap().turn, 1.0);
+        }
+        *app.world_mut().resource_mut::<ConstructionTool>() = ConstructionTool::Place(AssetId::default());
+        app.update();
+        assert_eq!(app.world().get::<CameraIntent>(camera).unwrap().turn, 0.0);
+        *app.world_mut().resource_mut::<ConstructionTool>() = ConstructionTool::Inspect;
+        app.world_mut().resource_mut::<DeviceControlAxes>().turn = -1.0;
+        app.update();
+        assert_eq!(app.world().get::<CameraIntent>(camera).unwrap().turn, -1.0);
+        app.world_mut().resource_mut::<DeviceControlAxes>().turn = 0.0;
+        app.update();
+        assert_eq!(app.world().get::<CameraIntent>(camera).unwrap().turn, 0.0);
+    }
+}
