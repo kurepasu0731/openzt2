@@ -103,19 +103,15 @@ pub(super) fn prepare_legacy_nif_particle_effect_as_hanabi_effect_asset(
                 grow_seconds,
                 fade_seconds,
             } => {
-                let randomized_particle_lifetime =
-                    legacy_nif_particle_effect.lifetime_seconds[1].max(f32::EPSILON);
                 let mut gradient = Gradient::new();
-                gradient.add_key(0.0, Vec3::ZERO);
-                gradient.add_key(
-                    (grow_seconds / randomized_particle_lifetime).clamp(0.0, 1.0),
-                    Vec3::ONE,
-                );
-                gradient.add_key(
-                    (1.0 - fade_seconds / randomized_particle_lifetime).clamp(0.0, 1.0),
-                    Vec3::ONE,
-                );
-                gradient.add_key(1.0, Vec3::ZERO);
+                for (time, size) in legacy_particle_size_keys(
+                    legacy_nif_particle_effect.initial_size,
+                    legacy_nif_particle_effect.lifetime_seconds[1],
+                    *grow_seconds,
+                    *fade_seconds,
+                ) {
+                    gradient.add_key(time, Vec3::splat(size));
+                }
                 render_modifiers.push(Box::new(SizeOverLifetimeModifier {
                     gradient,
                     screen_space_size: false,
@@ -189,6 +185,33 @@ fn legacy_particle_random_extents(source: [f32; 3]) -> Vec3 {
     legacy_particle_vector(source).abs()
 }
 
+// Hanabi's size-over-lifetime gradient assigns absolute sizes, not
+// multipliers. Preserve the authored size and avoid duplicate/reversed keys
+// when grow/fade is zero or the two windows overlap. A normalized gradient
+// uses the maximum authored lifetime, as the previous implementation did.
+fn legacy_particle_size_keys(size: f32, lifetime: f32, grow: f32, fade: f32) -> Vec<(f32, f32)> {
+    let size = if size.is_finite() { size.max(0.0) } else { 0.0 };
+    let lifetime = if lifetime.is_finite() { lifetime.max(f32::EPSILON) } else { 1.0 };
+    let fraction = |seconds: f32| if seconds.is_finite() {
+        (seconds / lifetime).clamp(0.0, 1.0)
+    } else { 0.0 };
+    let grow = fraction(grow);
+    let fade = fraction(fade);
+    let mut times = vec![0.0, 1.0];
+    if grow + fade > 1.0 {
+        times.push(grow / (grow + fade));
+    } else {
+        times.extend([grow, 1.0 - fade]);
+    }
+    times.sort_by(f32::total_cmp);
+    times.dedup();
+    times.into_iter().map(|t| {
+        let rising = if grow > 0.0 { (t / grow).min(1.0) } else { 1.0 };
+        let falling = if fade > 0.0 { ((1.0 - t) / fade).min(1.0) } else { 1.0 };
+        (t, size * rising.min(falling))
+    }).collect()
+}
+
 #[cfg(test)]
 mod classic_legacy_particle_basis_tests {
     use super::*;
@@ -202,5 +225,20 @@ mod classic_legacy_particle_basis_tests {
         let normal = [0.0, 0.0, 1.0];
         let point = [1.0, 2.0, 3.0];
         assert_eq!(legacy_particle_vector(normal).dot(legacy_particle_vector(point)), 3.0);
+    }
+}
+
+#[cfg(test)]
+mod classic_legacy_particle_size_tests {
+    use super::*;
+
+    #[test]
+    fn size_envelope_preserves_scale_and_handles_zero_and_overlapping_windows() {
+        assert_eq!(legacy_particle_size_keys(0.2, 4.0, 1.0, 1.0),
+            vec![(0.0, 0.0), (0.25, 0.2), (0.75, 0.2), (1.0, 0.0)]);
+        assert_eq!(legacy_particle_size_keys(0.2, 4.0, 0.0, 0.0),
+            vec![(0.0, 0.2), (1.0, 0.2)]);
+        assert_eq!(legacy_particle_size_keys(2.0, 1.0, 1.0, 1.0),
+            vec![(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)]);
     }
 }
