@@ -40,6 +40,7 @@ FILTERS = {
         "classic_texture_alias_tests",
         "classic_compatible_image_path_tests",
         "classic_terrain_material_tests",
+        "classic_legacy_emission_window_tests",
         "classic_first_person_camera_tests",
         "classic_sampler_preserves_mixed_filters_and_no_mipmap_mode",
         "classic_observed_model_aliases_preserve_exact_winners",
@@ -139,6 +140,7 @@ FILTERS = {
     "openzt2_world": (
         "node_attachment_tests",
         "classic_animation_sound_selection_tests",
+        "classic_particle_dictionary_tests",
     ),
     "openzt2_player_controls": (
         "camera_calculation_tests",
