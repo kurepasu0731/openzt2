@@ -231,3 +231,11 @@ The portable Windows test package now includes Start-TestPlay.cmd, a PowerShell 
 ## Windows validation checkpoint
 
 - Start the classic fast Windows x64 build and registered regression suite for the accumulated Test 7 changes. Runtime visual and gameplay verification remains pending.
+
+## Post-validation follow-up (before next live playtest)
+
+- Build 570da3d, run 48453568630: Windows package job succeeded, including registered classic regressions. Artifact openzt2-classic-windows-amd64 (16361261375) exists and is not expired at this check. Keep this build as the next runtime comparison baseline.
+- 463c440: resolve a replacement audio clip before evicting an active voice from its pool; a missing clip must not interrupt existing playback. This handles an absent resolved clip, not asynchronous decoder failures or all missing audio sources.
+- 89f51fa / ea5e3b5: suppress keyboard/mouse input when the primary game window is unfocused, and release cursor capture until focus returns. Controller input remains separately owned. bc23867 adds focus/capture regression; 51a33f9 registers it.
+- 55641d3: separate UI activation history (512 entries, 60-second window) from general history (2048 entries) so frequent authored UI triggers cannot evict camera/audio/failure evidence. Extend bounded-history regression. State files retain both sections with relative timestamps.
+- These additional commits have not been compiled or tested in Windows. Do not replace the validated baseline until a later build succeeds. Remaining live visual, animal movement, food panel, camera feel and Biomefx effect issues remain open.
