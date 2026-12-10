@@ -349,7 +349,10 @@ fn create_classic_terrain_material(
         asset_path: asset_path.clone(),
         uv_set,
         clamp_mode: 3,
-        filter_mode: 0,
+        // The composed surface has one mip level; bilinear sampling avoids
+        // magnifying each texel into a hard-edged block. The authored detail
+        // texture uses its own repeating UVs and linear mip filtering.
+        filter_mode: if uv_set == 0 { 1 } else { 2 },
     };
     let label = if decal { "classic-terrain-decal" } else { "classic-terrain-surface" };
     let material = NativeMaterialSource {
@@ -361,7 +364,7 @@ fn create_classic_terrain_material(
         emissive: [0.0; 3],
         glossiness: 4.0,
         base_texture: Some(texture(0)),
-        detail_texture: decal.then(|| texture(1)),
+        detail_texture: Some(texture(1)),
         glow_texture: None,
         gloss_texture: None,
         texture_effect: None,
