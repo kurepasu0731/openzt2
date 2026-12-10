@@ -30,7 +30,19 @@ use openzt2_interface_state::{
 };
 use openzt2_zoo_state::audio::audio_playback_message_types::{PlayAudioClip, PlayAudioCue, PlayPositionedAudioCue, StopAudioCue};
 
+use openzt2_world_state::{
+    animation_graph::animation_presentation_relationship_types::AnimationPresentationOwner,
+    animation_playback::animation_playback_controller_types::AnimationPlaybackController,
+};
+use openzt2_zoo_state::{
+    animal_lifecycle::types::Animal,
+    locomotion::locomotion_types::{Destination, LocomotionMode, Route, Steering, Velocity},
+};
+
 const HISTORY_WINDOW: Duration = Duration::from_secs(60);
+const MOTION_WINDOW: Duration = Duration::from_secs(15);
+const MOTION_SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
+const MAX_MOTION_SAMPLES: usize = 150;
 const MAX_HISTORY: usize = 2048;
 const CATEGORIES: [(KeyCode, &str); 9] = [
     (KeyCode::Digit1, "render"),
@@ -49,7 +61,9 @@ struct Reporter {
     directory: PathBuf,
     started: Instant,
     history: VecDeque<(Duration, String)>,
+    motion_history: VecDeque<(Duration, String)>,
     last_sample: Duration,
+    last_motion_sample: Duration,
     last_capture: Option<Duration>,
     sequence: u32,
     frames: u32,
@@ -89,14 +103,16 @@ pub(super) fn install(app: &mut App) {
         directory,
         started: Instant::now(),
         history: VecDeque::new(),
+            motion_history: VecDeque::new(),
         last_sample: Duration::ZERO,
+            last_motion_sample: Duration::ZERO,
         last_capture: None,
         sequence: 0,
         frames: 0,
         frame_sum: 0.0,
         frame_max: 0.0,
     })
-    .add_systems(Last, (record_domain_events, record_immersive_mode_events, record_and_capture).chain());
+    .add_systems(Last, (record_domain_events, record_immersive_mode_events, record_selected_animal_motion, record_and_capture).chain());
 }
 
 fn category(keys: &ButtonInput<KeyCode>) -> Option<&'static str> {
@@ -162,6 +178,53 @@ fn record_immersive_mode_events(
     }
     for event in exited.read() {
         report.push(elapsed, format!("immersive exited {event:?}"));
+    }
+}
+
+// Separate motion buffer: noisy UI actions cannot evict the samples.
+#[allow(clippy::type_complexity)]
+fn record_selected_animal_motion(
+    mut report: ResMut<Reporter>,
+    selection: Option<Res<SelectedEntity>>,
+    animals: Query<(
+        &GlobalTransform,
+        Option<&Velocity>,
+        Option<&Steering>,
+        Option<&Destination>,
+        Option<&Route>,
+        Option<&LocomotionMode>,
+    ), With<Animal>>,
+    animations: Query<(Entity, &AnimationPlaybackController, Option<&AnimationPresentationOwner>)>,
+) {
+    let elapsed = report.started.elapsed();
+    if elapsed.saturating_sub(report.last_motion_sample) < MOTION_SAMPLE_INTERVAL {
+        return;
+    }
+    report.last_motion_sample = elapsed;
+    while report.motion_history.front().is_some_and(|(at, _)| {
+        elapsed.saturating_sub(*at) >= MOTION_WINDOW
+    }) {
+        let _ = report.motion_history.pop_front();
+    }
+    let Some(entity) = selection.and_then(|selection| selection.0) else { return; };
+    let Ok((pose, velocity, steering, destination, route, mode)) = animals.get(entity) else { return; };
+    let mut sample = format!(
+        "animal={entity:?} position={:?} rotation={:?} velocity={velocity:?} steering={steering:?} destination={destination:?} mode={mode:?}",
+        pose.translation(), pose.rotation(),
+    );
+    if let Some(route) = route {
+        let _ = write!(sample, " route_cursor={}/{} waypoint={:?}", route.cursor, route.points.len(), route.current());
+    }
+    for (controller, playback, owner) in &animations {
+        if controller == entity || owner.is_some_and(|owner| owner.gameplay_entity == entity) {
+            let _ = write!(sample, " controller={controller:?} clip={:?} elapsed_ms={} generation={} speed={} state={:?}",
+                playback.animation_clip_asset_key, playback.elapsed_milliseconds,
+                playback.playback_generation, playback.playback_speed_permille, playback.playback_state);
+        }
+    }
+    report.motion_history.push_back((elapsed, sample));
+    while report.motion_history.len() > MAX_MOTION_SAMPLES {
+        let _ = report.motion_history.pop_front();
     }
 }
 
@@ -261,6 +324,14 @@ fn record_and_capture(
     for (at, event) in &report.history {
         let _ = writeln!(body, "[{}ms] {event}", at.as_millis());
     }
+    if category == "simulation" {
+        let _ = writeln!(body, "\nRECENT SELECTED ANIMAL MOTION (100ms samples)");
+        for (at, sample) in &report.motion_history {
+            if elapsed.saturating_sub(*at) <= MOTION_WINDOW {
+                let _ = writeln!(body, "[{}ms] {sample}", at.as_millis());
+            }
+        }
+    }
     if let Err(error) = write_report(&directory, &body) {
         error!("Could not record test report: {error}");
         return;
@@ -301,7 +372,9 @@ mod test_reporter_tests {
             directory: PathBuf::new(),
             started: Instant::now(),
             history: VecDeque::new(),
+            motion_history: VecDeque::new(),
             last_sample: Duration::ZERO,
+            last_motion_sample: Duration::ZERO,
             last_capture: None,
             sequence: 0,
             frames: 0,
