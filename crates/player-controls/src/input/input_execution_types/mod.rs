@@ -8,6 +8,8 @@ pub(crate) struct DeviceControlAxes {
     /// Forward, backward, right, and left magnitudes retained independently.
     pub(crate) pan_directions: [f32; 4],
     pub(crate) look: Vec2,
+    /// Held digital rotation, independent of mouse motion and one-shot actions.
+    pub(crate) turn: f32,
     pub(crate) zoom: f32,
 }
 
