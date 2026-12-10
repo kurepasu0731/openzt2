@@ -5,6 +5,7 @@ mod animation_playback_controller_ancestor_lookup;
 mod animation_playback_time_advancement;
 mod animation_traversal_transition_request_projection;
 mod animation_water_effect_binding;
+mod classic_particle_dictionary;
 mod authored_animation_audio_and_effect_text_action_execution;
 mod authored_animation_control_text_action_execution;
 mod authored_animation_event_cursor_types;
@@ -55,6 +56,7 @@ impl Plugin for AnimationPlaybackPlugin {
             .add_systems(PostUpdate,
                 bind_new_named_model_entities_and_new_animation_playback_controller_descendants
                     .before(bevy::app::AnimationSystems))
+            .add_systems(Update, classic_particle_dictionary::hydrate_and_retire_classic_one_shot_effects.in_set(GameSet::Presentation))
             .init_resource::<StandardBevyAnimationGraphsByAnimationSetAsset>()
             .add_message::<AnimationCompleted>()
             .add_message::<openzt2_world_state::animation_playback::animation_event_message_types::AnimationObjectCommand>()
