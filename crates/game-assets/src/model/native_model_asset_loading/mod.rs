@@ -175,12 +175,18 @@ impl AssetLoader for NativeModelAssetLoader {
                     .ok_or_else(|| {
                         io::Error::new(io::ErrorKind::InvalidData, "invalid NIF effect path")
                     })?;
-            native_model_load_context.add_labeled_asset(
-                label,
+            native_model_load_context.labeled_asset_scope(label, |context| {
+                if let openzt2_game_data::particle::ParticleEffectDocument::LegacyNif(effect) =
+                    &lowered_particle_effect.particle_effect_document
+                {
+                    if let Some(texture) = &effect.base_texture {
+                        let _: Handle<Image> = context.load(texture.clone());
+                    }
+                }
                 ParticleEffectDocumentAsset {
                     particle_document: lowered_particle_effect.particle_effect_document,
-                },
-            );
+                }
+            });
         }
         Ok(loaded_gltf)
     }
