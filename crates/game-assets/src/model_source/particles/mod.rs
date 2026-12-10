@@ -55,6 +55,7 @@ impl NativeParticleLoweringError {
 pub(in crate::model_source) fn lower_all(
     document: &NetImmerseNifDocument,
     source: &str,
+    resolve_texture: &mut impl FnMut(&str) -> Option<String>,
 ) -> Result<Vec<LoweredNativeModelParticleEffect>, NativeParticleLoweringError> {
     document
         .blocks()
@@ -68,7 +69,10 @@ pub(in crate::model_source) fn lower_all(
             _ => None,
         })
         .map(|(block, geometry, mesh_particles)| {
-            let effect = lower(document, block, geometry, mesh_particles)?;
+            let mut effect = lower(document, block, geometry, mesh_particles)?;
+            if !mesh_particles {
+                effect.base_texture = resolve_particle_base_texture(document, block, geometry, resolve_texture);
+            }
             Ok(LoweredNativeModelParticleEffect {
                 labelled_asset_path: native_model_particle_effect_labelled_asset_path(
                     source, block,
@@ -121,6 +125,7 @@ fn lower(
         effect_id: identity,
         emitter_id: identity,
         model,
+        base_texture: None,
         source_block: block,
         capacity,
         particle_radius,
@@ -321,4 +326,32 @@ fn modifier_link(payload: &NetImmerseNifBlockPayload) -> Option<&NetImmerseNiPar
         NetImmerseNifBlockPayload::NiPlanarCollider(value) => Some(&value.collider.modifier),
         _ => None,
     }
+}
+
+
+// Use the same nearest-first property inheritance and archive texture
+// resolver as native geometry. Do not guess a texture from the model name.
+fn resolve_particle_base_texture(
+    document: &NetImmerseNifDocument,
+    block: u32,
+    geometry: &NetImmerseNiGeometry,
+    resolve_texture: &mut impl FnMut(&str) -> Option<String>,
+) -> Option<String> {
+    let properties = super::native_geometry::nif_material_lowering::inherited_netimmerse_property_references(
+        document, block, geometry,
+    ).ok()?;
+    let texturing = properties.iter().filter_map(|reference| document.block(*reference))
+        .find_map(|block| match &block.payload {
+            NetImmerseNifBlockPayload::NiTexturingProperty(property) => Some(property),
+            _ => None,
+        })?;
+    let source = document.block(texturing.base_texture.as_ref()?.source_ref)?;
+    let NetImmerseNifBlockPayload::NiSourceTexture(texture) = &source.payload else { return None; };
+    let name = texture.file_name.as_deref()?;
+    let path = resolve_texture(name).map(|path| path.replace('\\', "/"));
+    if path.is_none() {
+        bevy::log::warn!(model = %document.source_path, particle_block = block, texture = name,
+            "NIF particle base texture not found");
+    }
+    path
 }
