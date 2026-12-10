@@ -44,6 +44,7 @@ const MOTION_WINDOW: Duration = Duration::from_secs(15);
 const MOTION_SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
 const MAX_MOTION_SAMPLES: usize = 150;
 const MAX_HISTORY: usize = 2048;
+const MAX_UI_HISTORY: usize = 512;
 const CATEGORIES: [(KeyCode, &str); 9] = [
     (KeyCode::Digit1, "render"),
     (KeyCode::Digit2, "texture-ui"),
@@ -61,6 +62,7 @@ struct Reporter {
     directory: PathBuf,
     started: Instant,
     history: VecDeque<(Duration, String)>,
+    ui_history: VecDeque<(Duration, String)>,
     motion_history: VecDeque<(Duration, String)>,
     last_sample: Duration,
     last_motion_sample: Duration,
@@ -77,7 +79,17 @@ impl Reporter {
         self.prune(elapsed);
     }
 
+    fn push_ui(&mut self, elapsed: Duration, detail: String) {
+        self.ui_history.push_back((elapsed, detail));
+        self.prune(elapsed);
+    }
+
     fn prune(&mut self, elapsed: Duration) {
+        while self.ui_history.front().is_some_and(|(at, _)| {
+            elapsed.saturating_sub(*at) > HISTORY_WINDOW || self.ui_history.len() > MAX_UI_HISTORY
+        }) {
+            let _ = self.ui_history.pop_front();
+        }
         while self.history.front().is_some_and(|(at, _)| {
             elapsed.saturating_sub(*at) > HISTORY_WINDOW || self.history.len() > MAX_HISTORY
         }) {
@@ -103,6 +115,7 @@ pub(super) fn install(app: &mut App) {
         directory,
         started: Instant::now(),
         history: VecDeque::new(),
+            ui_history: VecDeque::new(),
             motion_history: VecDeque::new(),
         last_sample: Duration::ZERO,
             last_motion_sample: Duration::ZERO,
@@ -139,7 +152,7 @@ fn record_domain_events(
 ) {
     let elapsed = report.started.elapsed();
     for event in ui.read() {
-        report.push(elapsed, format!("ui activation {event:?} authored={:?}", nodes.get(event.node).ok()));
+        report.push_ui(elapsed, format!("ui activation {event:?} authored={:?}", nodes.get(event.node).ok()));
     }
     for event in cues.read() {
         report.push(elapsed, format!("audio request {event:?}"));
@@ -324,6 +337,10 @@ fn record_and_capture(
     for (at, event) in &report.history {
         let _ = writeln!(body, "[{}ms] {event}", at.as_millis());
     }
+    let _ = writeln!(body, "\nRECENT UI ACTIVATIONS (separate bounded history)");
+    for (at, event) in &report.ui_history {
+        let _ = writeln!(body, "[{}ms] {event}", at.as_millis());
+    }
     if category == "simulation" {
         let _ = writeln!(body, "\nRECENT SELECTED ANIMAL MOTION (100ms samples)");
         for (at, sample) in &report.motion_history {
@@ -372,6 +389,7 @@ mod test_reporter_tests {
             directory: PathBuf::new(),
             started: Instant::now(),
             history: VecDeque::new(),
+            ui_history: VecDeque::new(),
             motion_history: VecDeque::new(),
             last_sample: Duration::ZERO,
             last_motion_sample: Duration::ZERO,
@@ -387,5 +405,13 @@ mod test_reporter_tests {
         assert_eq!(reporter.history.len(), MAX_HISTORY);
         reporter.push(Duration::from_secs(61), "new".to_owned());
         assert_eq!(reporter.history.len(), 1);
+        for _ in 0..MAX_UI_HISTORY + 10 {
+            reporter.push_ui(Duration::from_secs(61), "ui".to_owned());
+        }
+        assert_eq!(reporter.ui_history.len(), MAX_UI_HISTORY);
+        assert_eq!(reporter.history.len(), 1, "UI activity cannot evict other events");
+        reporter.prune(Duration::from_secs(122));
+        assert!(reporter.ui_history.is_empty());
+        assert!(reporter.history.is_empty());
     }
 }
