@@ -209,7 +209,10 @@ pub(crate) fn project_selected_catalogue_entry_to_purchase_information_document(
         }
         return;
     };
-    let world_definitions_changed = world_definition_assets.is_changed();
+    // The active catalogue can change independently of the backing asset
+    // storage (e.g. registry activation after asynchronous dependencies load).
+    let world_definitions_changed =
+        world_definition_assets.is_changed() || active_world_definitions.is_changed();
     let localization_changed = localization_assets.is_changed() || active_localization.is_changed();
     let species_changed = species_assets.is_changed() || active_species.is_changed();
     let Some(world_definitions) = active_world_definitions.get(&world_definition_assets) else {
@@ -237,6 +240,7 @@ pub(crate) fn project_selected_catalogue_entry_to_purchase_information_document(
             && !world_definitions_changed
             && !localization_changed
             && !species_changed
+            && !ui_document_assets.is_changed()
             && !catalogue_details.is_added()
         {
             continue;
