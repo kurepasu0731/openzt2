@@ -143,6 +143,7 @@ pub fn lower_native_model_source(
                 particle_effects: particles::lower_all(
                     &netimmerse_document,
                     native_model_asset_path,
+                    &mut resolve_texture_asset_path,
                 )?,
                 materials,
             })
