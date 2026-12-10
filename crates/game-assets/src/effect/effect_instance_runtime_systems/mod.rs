@@ -189,15 +189,30 @@ pub(super) fn update_controlled_effect_emission_from_authored_timing(
         };
         emission_state.elapsed_seconds += elapsed_frame_seconds;
         if let ParticleEffectDocument::LegacyNif(effect) = &source.particle_document {
-            // The legacy converter uses a continuous rate spawner. Its NIF
-            // controller's authored start/stop window must gate that rate.
-            effect_spawner.active = legacy_emission_window_is_active(
-                emission_state.elapsed_seconds, effect.emit_start_seconds, effect.emit_stop_seconds,
+            // Integrate only the portion of this frame within the NIF
+            // emission window. Hanabi has already ticked its rate spawner;
+            // override the count so short windows and boundary frames work.
+            let active_seconds = legacy_emission_overlap_seconds(
+                emission_state.elapsed_seconds - elapsed_frame_seconds,
+                emission_state.elapsed_seconds,
+                effect.emit_start_seconds,
+                effect.emit_stop_seconds,
             );
+            effect_spawner.active = active_seconds > 0.0;
             if !effect_spawner.active {
                 effect_spawner.spawn_count = 0;
                 continue;
             }
+            if emission_state.manual_particle_count > 0 {
+                effect_spawner.spawn_count = emission_state.manual_particle_count;
+                emission_state.manual_particle_count = 0;
+                continue;
+            }
+            let rate = if effect.emit_rate.is_finite() { effect.emit_rate.max(0.0) } else { 0.0 };
+            emission_state.fractional_particle_remainder += rate * active_seconds;
+            effect_spawner.spawn_count = emission_state.fractional_particle_remainder.floor() as u32;
+            emission_state.fractional_particle_remainder -= effect_spawner.spawn_count as f32;
+            continue;
         }
         if let Some((start_seconds, stop_seconds, frequency, phase)) = authored_emission_window {
             let authored_time_seconds = phase + emission_state.elapsed_seconds * frequency;
@@ -373,9 +388,12 @@ mod tests {
 }
 
 
-fn legacy_emission_window_is_active(elapsed: f32, start: f32, stop: f32) -> bool {
-    elapsed.is_finite() && start.is_finite() && stop.is_finite()
-        && stop > start && elapsed >= start && elapsed < stop
+fn legacy_emission_overlap_seconds(previous: f32, current: f32, start: f32, stop: f32) -> f32 {
+    if ![previous, current, start, stop].into_iter().all(f32::is_finite)
+        || current <= previous || stop <= start {
+        return 0.0;
+    }
+    (current.min(stop) - previous.max(start)).max(0.0)
 }
 
 #[cfg(test)]
@@ -383,13 +401,14 @@ mod classic_legacy_emission_window_tests {
     use super::*;
 
     #[test]
-    fn legacy_particles_emit_only_during_the_authored_window() {
-        assert!(!legacy_emission_window_is_active(0.0, 0.25, 1.0));
-        assert!(legacy_emission_window_is_active(0.25, 0.25, 1.0));
-        assert!(legacy_emission_window_is_active(0.99, 0.25, 1.0));
-        assert!(!legacy_emission_window_is_active(1.0, 0.25, 1.0));
-        assert!(!legacy_emission_window_is_active(1.5, 0.25, 1.0));
-        assert!(!legacy_emission_window_is_active(0.0, 0.0, 0.0));
-        assert!(!legacy_emission_window_is_active(f32::NAN, 0.0, 1.0));
+    fn legacy_particles_integrate_only_the_authored_window() {
+        assert_eq!(legacy_emission_overlap_seconds(0.0, 0.125, 0.25, 1.0), 0.0);
+        assert_eq!(legacy_emission_overlap_seconds(0.125, 0.375, 0.25, 1.0), 0.125);
+        assert_eq!(legacy_emission_overlap_seconds(0.375, 0.625, 0.25, 1.0), 0.25);
+        assert_eq!(legacy_emission_overlap_seconds(0.875, 1.125, 0.25, 1.0), 0.125);
+        assert_eq!(legacy_emission_overlap_seconds(1.0, 1.5, 0.25, 1.0), 0.0);
+        assert_eq!(legacy_emission_overlap_seconds(0.0, 2.0, 0.25, 1.0), 0.75);
+        assert_eq!(legacy_emission_overlap_seconds(0.0, 1.0, 0.0, 0.0), 0.0);
+        assert_eq!(legacy_emission_overlap_seconds(f32::NAN, 1.0, 0.0, 1.0), 0.0);
     }
 }
