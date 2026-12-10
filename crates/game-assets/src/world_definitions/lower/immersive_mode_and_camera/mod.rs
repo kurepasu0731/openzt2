@@ -298,6 +298,17 @@ fn bind_perspective_camera(
             "perspective camera frustum is invalid",
         ));
     }
+    // Classic fpscam uses BFAboveGroundFitComponent without landMaxAccel.
+    // NavAgent requires positive acceleration. Approximate the legacy
+    // immediate-response walking controller with a 250 ms acceleration ramp,
+    // only when the old ground-fit component lacks an authored value.
+    let legacy_walking_acceleration = if first_person_controls.is_some()
+        && ground_fit.is_some_and(|component| component.name.eq_ignore_ascii_case("BFAboveGroundFitComponent"))
+    {
+        number_or(controls, "moveSpeed", 10.0)?.max(0.0) * 4.0
+    } else {
+        0.0
+    };
     let collision_radius_cm = ground_fit
         .and_then(|component| component.attribute_named_any(&["fitRadius"]))
         .and_then(|value| {
@@ -355,7 +366,7 @@ fn bind_perspective_camera(
         zoom_speed_samples: [[0.0; 2]; 8],
         zoom_speed_sample_count: 0,
         sub_zero_zoom_multiplier: 1.0,
-        ground_acceleration_mps2: number_or(ground_fit, "landMaxAccel", 0.0)?,
+        ground_acceleration_mps2: number_or(ground_fit, "landMaxAccel", legacy_walking_acceleration)?,
     });
     Ok(())
 }
@@ -472,4 +483,38 @@ pub(super) fn bind_overhead_camera(
         ground_acceleration_mps2: 0.0,
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod classic_first_person_camera_tests {
+    use super::*;
+    use crate::source_document::{
+        blue_fang_source_document_parsing::parse_blue_fang_source_document,
+        path::AssetPath,
+        resolved_source_record_index::SourceIndex,
+    };
+
+    #[test]
+    fn legacy_ground_fit_camera_has_positive_walking_acceleration() {
+        for (attributes, expected) in [("", 20.0), ("landMaxAccel=\"12.0\"", 12.0)] {
+            let xml = format!(
+                r#"<BFPhysObj>
+                <BFFPSCameraComponent standHeight="1.7"><frustum near=".3"/></BFFPSCameraComponent>
+                <ZTFPSUDVComponent moveSpeed="5.0" turnSpeed="0.3" minZoom=".1" maxZoom="1.0"/>
+                <BFAboveGroundFitComponent fitRadius="1.0" {attributes}/>
+                </BFPhysObj>"#
+            );
+            let document = parse_blue_fang_source_document(
+                AssetPath::new("world/cameras/fpscam.xml"), xml.as_bytes(),
+            ).expect("classic camera");
+            let index = SourceIndex::build([&document]).expect("source index");
+            let record = index.document_root("world/cameras/fpscam.xml").expect("camera root");
+            let mut tables = WorldDefinitionLoweringTables::default();
+            bind_perspective_camera(&record, &mut tables).expect("camera lowering");
+            let camera = &tables.document.cameras[0];
+            assert_eq!(camera.pan_speed_mps, 5.0);
+            assert_eq!(camera.collision_radius_cm, 100);
+            assert_eq!(camera.ground_acceleration_mps2, expected);
+        }
+    }
 }
