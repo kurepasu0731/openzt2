@@ -21,6 +21,9 @@ use openzt2_interface_state::{
         catalogue_types::SelectedCatalogueEntry,
         entity_selection_types::{Inspectable, SelectedEntity},
     },
+    immersive_modes::immersive_mode_message_types::{
+        EnterImmersiveMode, ImmersiveModeEntered, ImmersiveModeExited, ImmersiveModeRejected,
+    },
     input::input_types::{ActionRequest, PrimaryPointerInputState},
     ui::{authored_ui_activation_contracts::UiNodeActivated,
         authored_ui_node_projection_components::UiNodeId},
@@ -93,7 +96,7 @@ pub(super) fn install(app: &mut App) {
         frame_sum: 0.0,
         frame_max: 0.0,
     })
-    .add_systems(Last, (record_domain_events, record_and_capture).chain());
+    .add_systems(Last, (record_domain_events, record_immersive_mode_events, record_and_capture).chain());
 }
 
 fn category(keys: &ButtonInput<KeyCode>) -> Option<&'static str> {
@@ -136,6 +139,29 @@ fn record_domain_events(
     }
     for event in failures.read() {
         report.push(elapsed, format!("asset load failed {}: {}", event.path, event.error));
+    }
+}
+
+fn record_immersive_mode_events(
+    mut report: ResMut<Reporter>,
+    mut requested: MessageReader<EnterImmersiveMode>,
+    mut entered: MessageReader<ImmersiveModeEntered>,
+    mut rejected: MessageReader<ImmersiveModeRejected>,
+    mut exited: MessageReader<ImmersiveModeExited>,
+) {
+    let elapsed = report.started.elapsed();
+    for event in requested.read() {
+        report.push(elapsed, format!("immersive request {event:?}"));
+    }
+    for event in entered.read() {
+        report.push(elapsed, format!("immersive entered {event:?}"));
+    }
+    for event in rejected.read() {
+        report.push(elapsed, format!("immersive rejected {event:?}"));
+        warn!(mode = ?event.mode, reason = ?event.reason, "Test reporter: immersive mode entry rejected");
+    }
+    for event in exited.read() {
+        report.push(elapsed, format!("immersive exited {event:?}"));
     }
 }
 
