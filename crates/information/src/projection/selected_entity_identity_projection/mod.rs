@@ -118,6 +118,11 @@ pub(crate) fn project_authored_definition_name_to_selected_entity_panel(
                     if image_node.image_mode != NodeImageMode::Stretch {
                         image_node.image_mode = NodeImageMode::Stretch;
                     }
+                    // Reused visual nodes must keep the current authored
+                    // icon rectangle, not a stale rectangle or full atlas.
+                    if image_node.rect != source_rect {
+                        image_node.rect = source_rect;
+                    }
                 } else {
                     let mut image_node = ImageNode::new(icon_image.clone());
                     image_node.rect = source_rect;
