@@ -74,12 +74,12 @@ pub(crate) fn project_catalogue_entries_to_authored_type_list_rows(
             .any(|availability| availability.is_changed())
         || unlocks.is_changed()
         || catalogue_world_session_or_scenario_availability_changed(&worlds);
-    *previous_catalogue_revision = active_definitions.catalogue_revision();
-    let details_changed = selected_entry.is_changed();
-    let removed_filters = removed_filters.read().collect::<Vec<_>>();
     let Some(definitions) = active_definitions.get(&definitions) else {
         return;
     };
+    *previous_catalogue_revision = active_definitions.catalogue_revision();
+    let details_changed = selected_entry.is_changed();
+    let removed_filters = removed_filters.read().collect::<Vec<_>>();
     let catalog = definitions;
     let (mode, scenario) = resolve_catalogue_world_session_mode_and_scenario_availability(&worlds);
     let selected_definition = selected_entry.0;
