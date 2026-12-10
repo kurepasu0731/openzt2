@@ -39,6 +39,16 @@ pub(super) fn translate_keyboard_and_mouse_state_to_game_actions_and_control_axe
     mut active_input_device: ResMut<ActiveInputDevice>,
     mut action_requests: MessageWriter<ActionRequest>,
 ) {
+    // Ignore stale held keys and pointer deltas while another application
+    // owns focus (including Alt+Tab during a playtest). Gamepad translation
+    // remains a separate input owner.
+    if !primary_window.focused {
+        *control_axes = DeviceControlAxes::default();
+        pointer_input.available = false;
+        pointer_input.pressed = false;
+        pointer_input.wheel_y = 0.0;
+        return;
+    }
     pointer_input.available =
         primary_window
             .physical_cursor_position()
