@@ -140,8 +140,9 @@ fn one_wheel_notch_queues_eight_hundredths_at_double_zoom_rate() {
         }
         integrated
     };
-    assert!((integrated_zoom(60.0) - 0.16).abs() <= 2.0 / 60.0);
-    assert!((integrated_zoom(144.0) - 0.16).abs() <= 2.0 / 144.0);
+    for hertz in [30.0, 60.0, 144.0, 240.0] {
+        assert!((integrated_zoom(hertz) - 0.16).abs() < 1e-6);
+    }
 }
 
 #[test]
@@ -167,14 +168,14 @@ fn reversing_wheel_at_far_clamp_moves_inward_immediately_for_only_the_new_impuls
     advance_zoom(&mut rig, &mut queue);
     assert!((rig.distance - 79.0).abs() < 1e-5);
 
-    // One notch lasts 0.08 s: five active 60 Hz ticks at 2 * 30 m/s
-    // move inward 5 m. The cancelled outward backlog contributes no movement.
+    // One notch lasts exactly 0.08 s at 2 * 30 m/s, moving 4.8 m.
+    // The cancelled outward backlog contributes no movement.
     for _ in 0..4 {
         advance_zoom(&mut rig, &mut queue);
     }
-    assert!((rig.distance - 75.0).abs() < 1e-5);
+    assert!((rig.distance - 75.2).abs() < 1e-5);
     advance_zoom(&mut rig, &mut queue);
-    assert!((rig.distance - 75.0).abs() < 1e-5);
+    assert!((rig.distance - 75.2).abs() < 1e-5);
 }
 
 #[test]
@@ -251,4 +252,18 @@ fn transition_writes_the_exact_endpoint() {
         2.0
     ));
     assert_eq!(actual_camera_transform, transition_end);
+}
+
+#[test]
+fn wheel_zoom_ignores_invalid_input_and_preserves_pending_impulse() {
+    let mut queue = WheelZoomQueue::Idle;
+    queue_wheel_zoom(&mut queue, f32::INFINITY);
+    assert_eq!(queue, WheelZoomQueue::Idle);
+    queue_wheel_zoom(&mut queue, 1.0);
+    let pending = queue;
+    assert_eq!(consume_wheel_zoom(&mut queue, 0.0), 0.0);
+    assert_eq!(consume_wheel_zoom(&mut queue, f32::NAN), 0.0);
+    assert_eq!(queue, pending);
+    assert!((consume_wheel_zoom(&mut queue, 0.2) * 0.2 - 0.16).abs() < 1e-6);
+    assert_eq!(queue, WheelZoomQueue::Idle);
 }
