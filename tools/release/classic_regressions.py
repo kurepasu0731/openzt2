@@ -39,6 +39,8 @@ FILTERS = {
         "classic_exact_loose_source_shadows_archive_basename_alias",
         "classic_texture_alias_tests",
         "classic_compatible_image_path_tests",
+        "classic_terrain_material_tests",
+        "classic_first_person_camera_tests",
         "classic_sampler_preserves_mixed_filters_and_no_mipmap_mode",
         "classic_observed_model_aliases_preserve_exact_winners",
         "classic_crocodile_egg_icon_alias_uses_exact_existing_texture",
