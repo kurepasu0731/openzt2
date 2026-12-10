@@ -3,7 +3,7 @@
 //! wrapper XML and model. Other particle keys retain their existing path.
 use std::{collections::BTreeMap, path::Path};
 
-use bevy::{asset::LoadState, prelude::*};
+use bevy::{asset::LoadState, prelude::*, time::Real};
 use openzt2_game_assets::{
     asset_source::AssetArchives,
     effect::{ParticleEffectDocumentAsset, SpawnCompleteParticleEffectDocument},
@@ -139,7 +139,7 @@ impl ClassicParticleDictionary {
                 Some(server.load(native_model_scene_labelled_asset_path(&model.to_string_lossy())))
             })();
             if result.is_none() {
-                warn!(wrapper, "Classic particle wrapper has no resolvable model");
+                warn!(%wrapper, "Classic particle wrapper has no resolvable model");
             }
             result
         }).as_ref()?.clone();
@@ -177,16 +177,14 @@ pub(super) fn queue_one_shot(
 pub(super) fn hydrate_and_retire_classic_one_shot_effects(
     mut commands: Commands,
     real: Res<Time<Real>>,
-    simulation: Res<Time<Virtual>>,
     server: Res<AssetServer>,
     scenes: Res<Assets<ScenePrefabAsset>>,
     effects: Res<Assets<ParticleEffectDocumentAsset>>,
     mut pending: Query<(Entity, &mut ClassicOneShotEffect)>,
-    mut requests: MessageWriter<SpawnCompleteParticleEffectDocument>,
 ) {
     for (entity, mut instance) in &mut pending {
         let Some(handle) = instance.scene.as_ref().cloned() else {
-            if instance.lifetime.tick(simulation.delta()).is_finished() {
+            if instance.lifetime.tick(real.delta()).is_finished() {
                 commands.entity(entity).despawn();
             }
             continue;
@@ -225,7 +223,7 @@ pub(super) fn hydrate_and_retire_classic_one_shot_effects(
             continue;
         }
         for (particle_effect_asset, effect_transform) in emitters {
-            requests.write(SpawnCompleteParticleEffectDocument {
+            openzt2_game_assets::effect::effect_instance_spawning_and_preparation::spawn_complete_particle_effect_document(&mut commands, &SpawnCompleteParticleEffectDocument {
                 particle_effect_asset,
                 parent_entity: Some(entity),
                 inherit_parent_rotation: true,
