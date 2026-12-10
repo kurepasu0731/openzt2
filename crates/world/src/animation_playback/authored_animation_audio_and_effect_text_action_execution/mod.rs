@@ -13,6 +13,33 @@ impl AuthoredAnimationAudioAndEffectTextActionExecutionContext<'_, '_> {
         self.asset_server
             .load(path.replace('\\', "/").to_ascii_lowercase())
     }
+    // Only the observed classic one-shot dictionary key is intercepted.
+    // Explicit low-quality empty rules are successful no-effect results.
+    fn queue_classic_dictionary_effect(&mut self, path: &str, transform: Transform) -> bool {
+        if !path.eq_ignore_ascii_case("biomefx") {
+            return false;
+        }
+        let Some(archives) = self.archives.as_deref().filter(|archives| archives.is_classic_edition()) else {
+            return false;
+        };
+        let Ok(root) = self.world_roots.single() else {
+            return true;
+        };
+        let surface = self.sound_resolution.terrain_surface(transform.translation);
+        let biome = surface.map(|(biome, _, _)| biome);
+        let water = surface.is_some_and(|(_, _, water)| water.is_some());
+        if let Some((scene, lifetime)) = self.classic_particle_dictionary.resolve(
+            archives, &self.asset_server, self.graphics.as_deref(), biome, water,
+        ) {
+            if !matches!(self.asset_server.get_load_state(scene.id()), Some(bevy::asset::LoadState::Failed(_))) {
+                super::classic_particle_dictionary::queue_one_shot(
+                    &mut self.commands, root, scene, lifetime, transform,
+                );
+            }
+        }
+        true
+    }
+
     pub(super) fn play_authored_animation_sound(
         &mut self,
         animation_playback_controller_entity: Entity,
@@ -89,6 +116,9 @@ impl AuthoredAnimationAudioAndEffectTextActionExecutionContext<'_, '_> {
         } else {
             Quat::IDENTITY
         };
+        if self.queue_classic_dictionary_effect(effect_asset_path, transform) {
+            return;
+        }
         let particle_effect_asset = self.particle_effect_asset(effect_asset_path);
         self.effect_messages
             .write(SpawnCompleteParticleEffectDocument {
@@ -137,6 +167,11 @@ impl AuthoredAnimationAudioAndEffectTextActionExecutionContext<'_, '_> {
             )
             .and_then(|chunk| self.terrain_chunks.get(chunk).ok())
             .is_some_and(|visibility| visibility.get())
+        {
+            return;
+        }
+        if !attach_to_target && water_vertical_offset.is_none()
+            && self.queue_classic_dictionary_effect(effect_asset_path, target.compute_transform())
         {
             return;
         }
