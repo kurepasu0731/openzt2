@@ -118,11 +118,14 @@ pub(crate) fn request_visible_catalogue_type_list_row_counts(
 ) {
     let world_definitions_changed =
         *previous_catalogue_revision != active_world_definitions.catalogue_revision();
-    *previous_catalogue_revision = active_world_definitions.catalogue_revision();
-    let removed_type_list_filters = removed_type_list_filters.read().collect::<Vec<_>>();
+    // Do not acknowledge a catalogue revision before its definitions are
+    // actually available. Otherwise a visible list can miss its initial
+    // population when the registry becomes ready after the UI.
     let Some(world_definitions) = active_world_definitions.get(&world_definition_assets) else {
         return;
     };
+    *previous_catalogue_revision = active_world_definitions.catalogue_revision();
+    let removed_type_list_filters = removed_type_list_filters.read().collect::<Vec<_>>();
     let (world_session_mode, scenario_availability) =
         resolve_catalogue_world_session_mode_and_scenario_availability(&selected_worlds);
 
