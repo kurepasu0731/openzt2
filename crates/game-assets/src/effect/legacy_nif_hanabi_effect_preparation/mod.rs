@@ -22,7 +22,7 @@ pub(super) fn prepare_legacy_nif_particle_effect_as_hanabi_effect_asset(
     let randomized_initial_position =
         (expression_writer.rand(ValueType::Vector(VectorType::VEC3F)) * expression_writer.lit(2.0)
             - expression_writer.lit(Vec3::ONE))
-            * expression_writer.lit(Vec3::from_array(legacy_nif_particle_effect.start_random));
+            * expression_writer.lit(legacy_particle_random_extents(legacy_nif_particle_effect.start_random));
     let randomized_particle_lifetime = expression_writer
         .lit(legacy_nif_particle_effect.lifetime_seconds[0])
         + expression_writer.rand(ScalarType::Float)
@@ -126,7 +126,7 @@ pub(super) fn prepare_legacy_nif_particle_effect_as_hanabi_effect_asset(
                 acceleration,
             } => update_modifiers.push(Box::new(AccelModifier::new(
                 expression_writer
-                    .lit(Vec3::from_array(*gravity_direction).normalize_or_zero() * *acceleration)
+                    .lit(legacy_particle_vector(*gravity_direction).normalize_or_zero() * *acceleration)
                     .expr(),
             ))),
             LegacyNifParticleModifier::PointGravity {
@@ -134,7 +134,7 @@ pub(super) fn prepare_legacy_nif_particle_effect_as_hanabi_effect_asset(
                 force,
                 decay,
             } => update_modifiers.push(Box::new(PointGravityParticleUpdateModifier {
-                gravity_position: Vec3::from_array(*position),
+                gravity_position: legacy_particle_vector(*position),
                 gravity_force: *force,
                 distance_decay: *decay,
             })),
@@ -145,7 +145,7 @@ pub(super) fn prepare_legacy_nif_particle_effect_as_hanabi_effect_asset(
                 plane_constant,
                 ..
             } => update_modifiers.push(Box::new(PlaneCollisionParticleUpdateModifier {
-                plane_normal: Vec3::from_array(*plane_normal).normalize_or_zero(),
+                plane_normal: legacy_particle_vector(*plane_normal).normalize_or_zero(),
                 plane_constant: *plane_constant,
                 velocity_rebound: *bounce,
                 kill_after_contact: *die_on_collide,
@@ -174,4 +174,33 @@ pub(super) fn prepare_legacy_nif_particle_effect_as_hanabi_effect_asset(
         hanabi_effect_asset = hanabi_effect_asset.add_render_modifier(modifier);
     }
     hanabi_effect_asset
+}
+
+
+// Legacy particle documents retain raw NIF Z-up values. Their scene nodes
+// already use the converted Y-up basis; local particle vectors must agree.
+fn legacy_particle_vector(source: [f32; 3]) -> Vec3 {
+    Vec3::from_array(crate::source_coordinate_conversion::convert_source_z_up_vector_to_bevy_y_up_coordinates(source))
+}
+
+fn legacy_particle_random_extents(source: [f32; 3]) -> Vec3 {
+    // The random distribution is symmetric around zero, so only the axis
+    // permutation and absolute extent are relevant.
+    legacy_particle_vector(source).abs()
+}
+
+#[cfg(test)]
+mod classic_legacy_particle_basis_tests {
+    use super::*;
+
+    #[test]
+    fn native_particle_gravity_and_collision_normals_match_the_scene_basis() {
+        assert_eq!(legacy_particle_vector([0.0, 0.0, -1.0]), Vec3::NEG_Y);
+        assert_eq!(legacy_particle_vector([0.0, 0.0, 1.0]), Vec3::Y);
+        assert_eq!(legacy_particle_vector([0.0, 1.0, 0.0]), Vec3::NEG_Z);
+        assert_eq!(legacy_particle_random_extents([1.0, 2.0, 3.0]), Vec3::new(1.0, 3.0, 2.0));
+        let normal = [0.0, 0.0, 1.0];
+        let point = [1.0, 2.0, 3.0];
+        assert_eq!(legacy_particle_vector(normal).dot(legacy_particle_vector(point)), 3.0);
+    }
 }
