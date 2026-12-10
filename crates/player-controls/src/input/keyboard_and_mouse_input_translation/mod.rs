@@ -21,6 +21,20 @@ use super::input_types::PrimaryPointerInputState;
 use crate::input::input_execution_types::DeviceControlAxes;
 
 const MOUSE_LOOK_PIXELS_FOR_FULL_SCALE: f32 = 32.0;
+// Preserve the old small-motion sensitivity at 60 Hz. The actual original
+// game's mouse sensitivity is not known from the XML camera speed alone.
+const MOUSE_LOOK_REFERENCE_FRAME_SECONDS: f32 = 1.0 / 60.0;
+
+pub(super) fn mouse_look_rate(displacement: Vec2, delta_seconds: f32) -> Vec2 {
+    if !displacement.is_finite() || !delta_seconds.is_finite() || delta_seconds <= 0.0 {
+        return Vec2::ZERO;
+    }
+    // Mouse motion is already an integrated displacement. Convert it to
+    // a rate for the camera integrators, not a clamped joystick deflection.
+    let rate = displacement * (MOUSE_LOOK_REFERENCE_FRAME_SECONDS
+        / MOUSE_LOOK_PIXELS_FOR_FULL_SCALE / delta_seconds);
+    if rate.is_finite() { rate } else { Vec2::ZERO }
+}
 
 // Device input, focus and bindings are sampled in the same input pass.
 #[allow(clippy::too_many_arguments)]
@@ -100,8 +114,7 @@ pub(super) fn translate_keyboard_and_mouse_state_to_game_actions_and_control_axe
         pan_directions[0] - pan_directions[1],
     );
     let look = if mouse_buttons.pressed(MouseButton::Right) {
-        (accumulated_mouse_motion.delta / MOUSE_LOOK_PIXELS_FOR_FULL_SCALE)
-            .clamp(Vec2::splat(-1.0), Vec2::ONE)
+        mouse_look_rate(accumulated_mouse_motion.delta, real_time.delta_secs())
     } else {
         Vec2::ZERO
     };
