@@ -150,7 +150,11 @@ pub(super) fn prepare_legacy_nif_particle_effect_as_hanabi_effect_asset(
         }
     }
 
-    let expression_module = expression_writer.finish();
+    let mut expression_module = expression_writer.finish();
+    if legacy_nif_particle_effect.base_texture.is_some() && !legacy_nif_particle_effect.mesh_particles {
+        expression_module.add_texture_slot_with_clamp_linear("legacy_particle_base", true);
+        render_modifiers.push(Box::new(LegacyParticleTextureModifier));
+    }
     let mut hanabi_effect_asset = HanabiEffectAsset::new(
         legacy_nif_particle_effect.capacity.max(1),
         SpawnerSettings::rate(legacy_nif_particle_effect.emit_rate.max(0.0).into()),
@@ -241,4 +245,39 @@ mod classic_legacy_particle_size_tests {
         assert_eq!(legacy_particle_size_keys(2.0, 1.0, 1.0, 1.0),
             vec![(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)]);
     }
+}
+
+
+// Keep the legacy particle's authored color and alpha envelope, modulated
+// by its external texture. Native blend/test modes are a separate feature.
+#[derive(Reflect, Clone, Debug)]
+struct LegacyParticleTextureModifier;
+
+impl bevy_hanabi::prelude::Modifier for LegacyParticleTextureModifier {
+    fn context(&self) -> ModifierContext { ModifierContext::Render }
+    fn attributes(&self) -> std::borrow::Cow<'_, [Attribute]> {
+        std::borrow::Cow::Borrowed(&[])
+    }
+    fn boxed_clone(&self) -> BoxedModifier { Box::new(self.clone()) }
+    fn apply(&self, _: &mut bevy_hanabi::prelude::Module, _: &mut bevy_hanabi::prelude::ShaderWriter)
+        -> Result<(), bevy_hanabi::prelude::ExprError> { Ok(()) }
+    fn as_render(&self) -> Option<&dyn RenderModifier> { Some(self) }
+    fn as_render_mut(&mut self) -> Option<&mut dyn RenderModifier> { Some(self) }
+    fn into_boxed_render(self: Box<Self>) -> Option<Box<dyn RenderModifier>> { Some(self) }
+}
+
+impl RenderModifier for LegacyParticleTextureModifier {
+    fn apply_render(&self, _: &mut bevy_hanabi::prelude::Module,
+        context: &mut bevy_hanabi::prelude::RenderContext)
+        -> Result<(), bevy_hanabi::prelude::ExprError>
+    {
+        context.set_needs_uv();
+        context.fragment_code += r#"
+color = color * textureSample(material_texture_0, material_sampler_0, uv);
+if color.a <= 0.0 { discard; }
+"#;
+        Ok(())
+    }
+    fn boxed_render_clone(&self) -> Box<dyn RenderModifier> { Box::new(self.clone()) }
+    fn as_modifier(&self) -> &dyn bevy_hanabi::prelude::Modifier { self }
 }
