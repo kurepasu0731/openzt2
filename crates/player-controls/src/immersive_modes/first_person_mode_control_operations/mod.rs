@@ -159,7 +159,7 @@ pub(super) fn apply_allowed_look_rotation_and_cancellation_to_first_person_view<
             allowed_interaction_actions,
             ImmersiveModeActionFlags::LOOK,
         ) {
-        control_axes.look.clamp_length_max(1.0)
+        control_axes.look
     } else {
         Vec2::ZERO
     };
