@@ -183,10 +183,10 @@ impl AssetLoader for NativeModelAssetLoader {
                         let _: Handle<Image> = context.load(texture.clone());
                     }
                 }
-                ParticleEffectDocumentAsset {
+                Ok::<_, io::Error>(ParticleEffectDocumentAsset {
                     particle_document: lowered_particle_effect.particle_effect_document,
-                }
-            });
+                })
+            })?;
         }
         Ok(loaded_gltf)
     }
