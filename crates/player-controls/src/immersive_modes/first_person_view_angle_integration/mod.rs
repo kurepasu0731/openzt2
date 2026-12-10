@@ -13,10 +13,18 @@ pub(super) fn integrate_first_person_view_angles_from_look_input_with_authored_s
     allowed_yaw_radians: &RangeInclusive<f32>,
     elapsed_seconds: f32,
 ) {
-    let elapsed_seconds = elapsed_seconds.max(0.0);
+    if !elapsed_seconds.is_finite() || elapsed_seconds <= 0.0
+        || !turn_speed_radians_per_second.is_finite()
+    {
+        return;
+    }
+    let analog_look_input = if analog_look_input.is_finite() { analog_look_input } else { Vec2::ZERO };
+    let digital_horizontal_turn_input = if digital_horizontal_turn_input.is_finite() {
+        digital_horizontal_turn_input.clamp(-1.0, 1.0)
+    } else { 0.0 };
     // A camera looks along -Z: positive Y rotation turns left. Input X and
     // RotateRight are positive toward screen-right, hence the subtraction.
-    view_angles.yaw -= (analog_look_input.x + digital_horizontal_turn_input).clamp(-1.0, 1.0)
+    view_angles.yaw -= (analog_look_input.x + digital_horizontal_turn_input)
         * turn_speed_radians_per_second
         * elapsed_seconds;
     view_angles.pitch = (view_angles.pitch
