@@ -42,6 +42,9 @@ mod tests;
 const AUTHORED_BUY_INFORMATION_VIEW_SIZE: UVec2 = UVec2::new(1024, 768);
 const AUTHORED_BUY_INFORMATION_PREVIEW_OFFSET: Vec2 = Vec2::new(727.0, 624.0);
 const AUTHORED_BUY_INFORMATION_PREVIEW_SIZE: UVec2 = UVec2::new(97, 85);
+// Keep the authored virtual sub-view and framing, but rasterize it at a
+// higher resolution for the scaled desktop UI (e.g. 3840x2160).
+const CATALOGUE_PREVIEW_RASTER_SCALE: u32 = 4;
 const AUTHORED_BUY_PANEL_CAMERA_RELATIVE_ANCHOR: Vec3 = Vec3::new(19.5, -7.85, 6.37);
 
 #[derive(Component)]
@@ -197,8 +200,8 @@ pub(crate) fn project_selected_catalogue_entry_into_preview_scene(
             continue;
         }
         let mut target = Image::new_target_texture(
-            AUTHORED_BUY_INFORMATION_PREVIEW_SIZE.x,
-            AUTHORED_BUY_INFORMATION_PREVIEW_SIZE.y,
+            AUTHORED_BUY_INFORMATION_PREVIEW_SIZE.x * CATALOGUE_PREVIEW_RASTER_SCALE,
+            AUTHORED_BUY_INFORMATION_PREVIEW_SIZE.y * CATALOGUE_PREVIEW_RASTER_SCALE,
             TextureFormat::Rgba8UnormSrgb,
             None,
         );
