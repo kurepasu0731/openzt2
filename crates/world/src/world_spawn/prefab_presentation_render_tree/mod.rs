@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy::{camera::visibility::RenderLayers, prelude::*};
 use openzt2_game_data::scene_prefab::ScenePrefabEntityFlags;
 use openzt2_game_data::scene_prefab::ScenePrefabRenderableVisibilityFlags;
 use openzt2_game_data::AssetId;
@@ -189,14 +189,26 @@ pub(super) fn hydrate_prefab_presentations(
         (Entity, &PrefabPresentation, Option<&PrefabShadowPolicy>),
         Without<PrefabPresentationHydrated>,
     >,
+    parents: Query<&ChildOf>,
+    render_layers: Query<&RenderLayers>,
 ) {
     for (entity, request, inherited_shadow_policy) in &pending {
         let Some(prefab) = prefabs.get(&request.0) else {
             continue;
         };
+        // RenderLayers is not inherited automatically by Bevy. Attachments
+        // on a catalogue preview must stay on the preview layer instead of
+        // appearing in the main zoo camera or vanishing from the thumbnail.
+        let inherited_layers = std::iter::once(entity)
+            .chain(parents.iter_ancestors(entity))
+            .find_map(|ancestor| render_layers.get(ancestor).ok())
+            .cloned();
         let (root, renderables, _) = spawn_prefab_render_tree(&mut commands, prefab, entity, false);
         for renderable in renderables {
             let mut renderable_commands = commands.entity(renderable);
+            if let Some(layers) = &inherited_layers {
+                renderable_commands.insert(layers.clone());
+            }
             if let Some(shadow_policy) = inherited_shadow_policy {
                 renderable_commands.insert(*shadow_policy);
             }
