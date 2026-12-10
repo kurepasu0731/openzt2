@@ -335,7 +335,6 @@ fn create_classic_terrain_material(
     use crate::{
         material::evaluated_effect_material_asset_construction::create_material_asset_from_evaluated_d3d9_effect,
         model_source::{
-            model::{NativeMaterialSource, NativeTextureSource},
             netimmerse_fixed_function_material_effect_lowering::lower_netimmerse_material_into_evaluated_d3d9_effect,
         },
     };
@@ -345,17 +344,30 @@ fn create_classic_terrain_material(
     let asset_path = crate::texture::source_image_asset_path_selection::select_bevy_image_asset_path_for_blue_fang_source_image(
         &resolved.to_string_lossy(),
     );
+    let label = if decal { "classic-terrain-decal" } else { "classic-terrain-surface" };
+    let material = classic_terrain_material_source(&asset_path, decal);
+    let lowered = lower_netimmerse_material_into_evaluated_d3d9_effect(&material)?;
+    let material = create_material_asset_from_evaluated_d3d9_effect(
+        lowered.evaluated_effect, lowered.texture_asset_paths, label, context,
+        &std::sync::Arc::default(), &lowered.reflection_projections,
+    )?;
+    Ok(context.add_labeled_asset(label, material))
+}
+
+
+fn classic_terrain_material_source(asset_path: &str, decal: bool) -> crate::model_source::model::NativeMaterialSource {
+    use crate::model_source::model::{NativeMaterialSource, NativeTextureSource};
     let texture = |uv_set| NativeTextureSource {
-        asset_path: asset_path.clone(),
+        asset_path: asset_path.to_owned(),
         uv_set,
         clamp_mode: 3,
         // The composed surface has one mip level; bilinear sampling avoids
         // magnifying each texel into a hard-edged block. The authored detail
         // texture uses its own repeating UVs and linear mip filtering.
-        filter_mode: if uv_set == 0 { 1 } else { 2 },
+        filter_mode: if decal { 0 } else if uv_set == 0 { 1 } else { 2 },
     };
     let label = if decal { "classic-terrain-decal" } else { "classic-terrain-surface" };
-    let material = NativeMaterialSource {
+    NativeMaterialSource {
         name: label.to_owned(),
         base_color: [1.0; 4],
         ambient: [1.0; 3],
@@ -383,11 +395,27 @@ fn create_classic_terrain_material(
         depth_write: !decal,
         depth_test_mode: 3,
         cull_mode: 3,
-    };
-    let lowered = lower_netimmerse_material_into_evaluated_d3d9_effect(&material)?;
-    let material = create_material_asset_from_evaluated_d3d9_effect(
-        lowered.evaluated_effect, lowered.texture_asset_paths, label, context,
-        &std::sync::Arc::default(), &lowered.reflection_projections,
-    )?;
-    Ok(context.add_labeled_asset(label, material))
+    }
+}
+
+#[cfg(test)]
+mod classic_terrain_material_tests {
+    use super::*;
+
+    #[test]
+    fn surface_uses_repeating_detail_uvs_and_linear_filtering() {
+        let surface = classic_terrain_material_source("world/terrdetail.tga", false);
+        let base = surface.base_texture.expect("composed surface slot");
+        let detail = surface.detail_texture.expect("authored detail slot");
+        assert_eq!((base.uv_set, base.filter_mode), (0, 1));
+        assert_eq!((detail.uv_set, detail.filter_mode, detail.clamp_mode), (1, 2, 3));
+        assert_eq!(detail.asset_path, "world/terrdetail.tga");
+        assert_eq!(surface.texture_apply_mode, 0);
+        assert!(!surface.alpha_blend);
+        assert!(surface.depth_write);
+        let decal = classic_terrain_material_source("world/terrdetail.tga", true);
+        assert_eq!(decal.base_texture.expect("decal mask").filter_mode, 0);
+        assert!(decal.alpha_blend);
+        assert!(!decal.depth_write);
+    }
 }
